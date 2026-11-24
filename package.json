@@ -1,0 +1,21 @@
+{
+  "name": "pulley-sandbox-demo",
+  "type": "module",
+  "version": "0.0.1",
+  "private": true,
+  "scripts": {
+    "spec:sync": "cp ../pulley-docs/openapi/spec.yml openapi/spec.yml",
+    "types": "openapi-typescript openapi/spec.yml -o src/pulley.d.ts",
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "openapi-fetch": "^0.13.0"
+  },
+  "devDependencies": {
+    "openapi-typescript": "^7.4.0",
+    "typescript": "^5.6.0",
+    "vite": "^6.0.0"
+  }
+}

@@ -1,0 +1,1641 @@
+openapi: 3.2.0
+info:
+  title: Tella
+  version: 1.0.0
+  description: |
+    Tella is Hnry's Banking-as-a-Service API for New Zealand.
+    All requests and responses are JSON over HTTPS.
+
+    With this API you can assign each of your customers a dedicated New Zealand
+    bank account, send and receive funds on their behalf, and query the resulting
+    transactions in real time.
+
+    Alongside this documentation you will have been issued an **API key**, an
+    **API base URL**, and a **webhook inspector URL** for viewing deliveries.
+    If anything is missing, contact your Hnry counterpart before continuing.
+
+    ## Getting started
+
+    ### Environments
+
+    We operate two environments:
+
+    - **sandbox** — a full-fidelity copy of the API for integration and acceptance
+      testing. Every endpoint behaves exactly as it does in production, but no
+      real money moves. Use it to exercise the entire happy path and edge cases
+      end-to-end before going live.
+    - **production** — live banking; payments settle for real.
+
+    Your API key and API base URL identify which environment you are talking to.
+
+    ### Typical flow
+
+    1. **Create a customer** — `POST /api/v1/customers`. Optionally pass an
+       `external_id` you control so the customer is keyed against your own
+       records; one is generated if omitted.
+    2. **Assign a bank account** — `POST /api/v1/customers/{customer_id}/accounts` pulls
+       the next available account and attaches it to the customer.
+    3. **(Sandbox only) Fund the account** — `POST /api/v1/sandbox/inbound_transactions`
+       credits the account so it has a balance to spend.
+    4. **Send a payment** — `POST /api/v1/payments` returns `202 Accepted`; payments
+       settle asynchronously. `idempotency_key` is required and retries with the
+       same key are safe.
+    5. **Track the result** — poll `GET /api/v1/payments/{id}` to watch `status` move
+       through `accepted` → `pending` → `completed`/`rejected`/`cancelled`, or listen
+       for the webhooks described below.
+
+    ## Authentication
+
+    Send your tenant API key in the `x-api-key` header on every request:
+
+    ```
+    x-api-key: <your-api-key>
+    ```
+
+    The key identifies your tenant and the scopes it has been granted
+    (e.g. `customers:write`, `payments:write`). Call `GET /api/v1/ping`
+    to verify the credential is active and inspect granted scopes.
+
+    ## Receiving webhooks
+
+    Payment outcomes are delivered as webhooks. Terminal outbound outcomes:
+
+    - `payment.completed`
+    - `payment.rejected`
+    - `payment.cancelled`
+
+    Money arriving at one of your accounts:
+
+    - `payment.received`
+
+    Every delivery is an HTTP `POST` with a JSON body of the form
+    `{ "api_version": "2026-09-10", "event_type": "payment.completed", "data": { ... } }`.
+    `data.id` is the same `id` the API returns for the payment or transaction, so
+    you can correlate deliveries with records you already hold. The `data` shape
+    for each event is documented in the **Webhooks** section below. Respond with
+    any `2xx` status to acknowledge a delivery; anything else is retried with backoff.
+
+    For sandbox we have pre-registered a hosted webhook inspector and issued you
+    its URL alongside your API key, so you can see every delivery without standing
+    up a receiver of your own.
+
+    For production — or for sandbox if you'd prefer your own receiver — give us
+    the URL you want deliveries sent to and we will register it on your behalf.
+
+    ## Payment statuses
+
+    These values appear on the `status` field of any payment returned by
+    `POST /api/v1/payments` and `GET /api/v1/payments/{id}`.
+
+    - **accepted** — Payment passed validation and is queued for submission to the bank.
+    - **pending** — Payment is in flight with the bank.
+    - **completed** — Bank has confirmed settlement. Terminal. Webhook: `payment.completed`.
+    - **rejected** — Bank rejected the payment. Terminal. Webhook: `payment.rejected`.
+    - **cancelled** — Payment was cancelled before settlement. Terminal. Webhook: `payment.cancelled`.
+servers:
+  - url: http://localhost:3000
+security:
+  - ApiKey: []
+tags:
+  - name: Ping
+  - name: Customers
+  - name: Bank Accounts
+  - name: Payments
+  - name: Transactions
+  - name: Sandbox
+  - name: Webhooks
+paths:
+  /api/v1/accounts/{account_id}/transactions:
+    get:
+      summary: List a bank account's transactions
+      tags:
+        - Transactions
+      parameters:
+        - name: account_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+          example: 01a1bcfc-639b-710a-8664-6d3c8bc5b6d8
+        - name: limit
+          in: query
+          required: false
+          description: Maximum number of records to return per page. Defaults to 20, capped at 100.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+        - name: page
+          in: query
+          required: false
+          description: Opaque keyset cursor token from a previous response's `links.next`. Omit to fetch the first page.
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Returns transactions for the given bank account, ordered by `occurred_at` descending. `running_balance` is populated for completed rows and `null` for in-flight rows. Results are keyset-paginated; follow `links.next` for subsequent pages.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/AccountTransaction'
+                  links:
+                    $ref: '#/components/schemas/PaginationLinks'
+                required:
+                  - data
+                  - links
+              example:
+                data:
+                  - id: 6d6c974c-0b3b-446c-8ada-f442dec98752
+                    amount: '10.0'
+                    details: {}
+                    direction: credit
+                    occurred_at: '2026-11-07T21:06:59Z'
+                    running_balance: '30.0'
+                    status: completed
+                  - id: 60e0f847-237f-4987-9bcc-26a444f136aa
+                    amount: '10.0'
+                    details: {}
+                    direction: credit
+                    occurred_at: '2026-11-06T21:06:59Z'
+                    running_balance: '20.0'
+                    status: completed
+                links:
+                  first: /api/v1/accounts/01a1bcfc-62fd-7d22-8f25-509ff92e4790/transactions?limit=2
+                  next: /api/v1/accounts/01a1bcfc-62fd-7d22-8f25-509ff92e4790/transactions?limit=2&page=WyIyMDI2LTExLTA2VDIxOjA2OjU5LjQ1N1oiLCIwMWExYmNmYy02MzAzLTdiZjMtOGY2My1jYzE3MGZlOWIxNjgiXQ
+        '403':
+          description: The credential is missing the `transactions:read` scope.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error: Forbidden
+        '404':
+          description: The bank account does not exist, or it belongs to a different tenant.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error: Not found
+  /api/v1/cop/name-verifications:
+    post:
+      summary: Check a payee name against an account
+      tags:
+        - Confirmation of Payee
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                account_number:
+                  type: string
+                account_name:
+                  type: string
+                account_type:
+                  type: string
+              required:
+                - account_number
+                - account_name
+                - account_type
+            example:
+              account_number: '1231920148301037'
+              account_name: Aroha Samuels
+              account_type: Personal
+      responses:
+        '200':
+          description: The scheme answered. `match_result` is safe to branch on in any jurisdiction; `scheme` carries the original codes for reconciliation.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      match_result:
+                        type: string
+                      reason:
+                        type: string
+                      scheme:
+                        type: object
+                        properties:
+                          code:
+                            type: string
+                          matched:
+                            type: boolean
+                          provider:
+                            type: string
+                        required:
+                          - code
+                          - matched
+                          - provider
+                    required:
+                      - match_result
+                      - reason
+                      - scheme
+                required:
+                  - data
+              example:
+                data:
+                  match_result: no_match
+                  reason: Account name does not match
+                  scheme:
+                    code: ANNM
+                    matched: false
+                    provider: get_verified
+  /api/v1/customers:
+    get:
+      summary: List customers
+      tags:
+        - Customers
+      responses:
+        '200':
+          description: Returns customers belonging to the authenticated tenant. Results are keyset-paginated; follow the `links.next` URL to fetch subsequent pages.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id:
+                          type: string
+                          format: uuid
+                        created_at:
+                          type: string
+                          format: date-time
+                        legal_name:
+                          type: 'null'
+                        updated_at:
+                          type: string
+                          format: date-time
+                      required:
+                        - id
+                        - created_at
+                        - legal_name
+                        - updated_at
+                  links:
+                    $ref: '#/components/schemas/PaginationLinks'
+                required:
+                  - data
+                  - links
+              example:
+                data:
+                  - id: 01a1bcfc-661b-75e6-b1e7-a3840a379be6
+                    created_at: '2026-11-08T21:07:00Z'
+                    legal_name: null
+                    updated_at: '2026-11-08T21:07:00Z'
+                  - id: 01a1bcfc-661c-719a-9f4b-4be51f4b6d16
+                    created_at: '2026-11-08T21:07:00Z'
+                    legal_name: null
+                    updated_at: '2026-11-08T21:07:00Z'
+                  - id: 01a1bcfc-661e-76c2-951a-02ef09d703eb
+                    created_at: '2026-11-08T21:07:00Z'
+                    legal_name: null
+                    updated_at: '2026-11-08T21:07:00Z'
+                links:
+                  first: /api/v1/customers?limit=20
+        '403':
+          description: The credential is missing the `customers:read` scope.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error: Forbidden
+      parameters:
+        - name: limit
+          in: query
+          required: false
+          description: Maximum number of records to return per page. Defaults to 20, capped at 100.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+        - name: page
+          in: query
+          required: false
+          description: Opaque keyset cursor token from a previous response's `links.next`. Omit to fetch the first page.
+          schema:
+            type: string
+    post:
+      summary: Create a customer
+      tags:
+        - Customers
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                customer:
+                  type: object
+                  properties:
+                    external_id:
+                      type: string
+                      format: uuid
+                  required:
+                    - external_id
+              required:
+                - customer
+            example:
+              customer:
+                external_id: f97ee38b-35ca-4e90-b5f9-56a3c4f0205b
+      responses:
+        '201':
+          description: Creates a customer for the authenticated tenant. Provide `customer.external_id` to set the id explicitly, or omit it to have one generated.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      id:
+                        type: string
+                        format: uuid
+                      created_at:
+                        type: string
+                        format: date-time
+                      legal_name:
+                        type: 'null'
+                      updated_at:
+                        type: string
+                        format: date-time
+                    required:
+                      - id
+                      - created_at
+                      - legal_name
+                      - updated_at
+                required:
+                  - data
+              example:
+                data:
+                  id: f97ee38b-35ca-4e90-b5f9-56a3c4f0205b
+                  created_at: '2026-11-08T21:07:00Z'
+                  legal_name: null
+                  updated_at: '2026-11-08T21:07:00Z'
+        '403':
+          description: The credential is missing the `customers:write` scope.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error: Forbidden
+  /api/v1/customers/{customer_id}/accounts:
+    get:
+      summary: List a customer's bank accounts
+      tags:
+        - Bank Accounts
+      parameters:
+        - name: account_status
+          in: query
+          required: false
+          schema:
+            type: string
+          example: inactive
+        - name: customer_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+          example: 01a1bcfc-64f9-7f09-b679-878a489477a4
+        - name: limit
+          in: query
+          required: false
+          description: Maximum number of records to return per page. Defaults to 20, capped at 100.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+        - name: page
+          in: query
+          required: false
+          description: Opaque keyset cursor token from a previous response's `links.next`. Omit to fetch the first page.
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Optional filter to return only accounts with the matching `account_status` (`active` or `inactive`).
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/BankAccount'
+                  links:
+                    $ref: '#/components/schemas/PaginationLinks'
+                required:
+                  - data
+                  - links
+              example:
+                data:
+                  - id: 01a1bcfc-64ef-7882-9804-29ee832b5243
+                    account_number: 0060409-00
+                    account_status: inactive
+                    available_balance: '0.0'
+                    balance: '0.0'
+                    bank_provider_id: 01a1bcfc-64ea-7f59-981f-25a88219a5b4
+                    created_at: '2026-11-08T21:06:59Z'
+                    customer_id: 01a1bcfc-64e6-7597-8836-4698d9b5a456
+                    pending_outbound: '0.0'
+                    status: assigned
+                    updated_at: '2026-11-08T21:06:59Z'
+                links:
+                  first: /api/v1/customers/01a1bcfc-64e5-7fb5-b928-bacd2322a0df/accounts?account_status=inactive&limit=20
+        '403':
+          description: The credential is missing the `customers:read` scope.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error: Forbidden
+    post:
+      summary: Assign a bank account to a customer
+      tags:
+        - Bank Accounts
+      parameters:
+        - name: customer_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+          example: 01a1bcfc-65a1-73b5-9b4b-e86f10f3f99c
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties: {}
+            example: {}
+      responses:
+        '201':
+          description: Allocates the next available bank account to the given customer. The request body is empty; the assigned account is returned in the response.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    $ref: '#/components/schemas/BankAccount'
+                required:
+                  - data
+              example:
+                data:
+                  id: 01a1bcfc-6555-71c2-8fc1-83c8c65108b6
+                  account_number: 0502406-00
+                  account_status: active
+                  available_balance: '0.0'
+                  balance: '0.0'
+                  bank_provider_id: 01a1bcfc-6526-715d-9d67-c9729447c7b8
+                  created_at: '2026-11-08T21:07:00Z'
+                  customer_id: 01a1bcfc-6529-7b98-8422-80204a977781
+                  pending_outbound: '0.0'
+                  status: assigned
+                  updated_at: '2026-11-08T21:07:00Z'
+        '403':
+          description: The credential is missing the `customers:write` scope.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error: Forbidden
+        '422':
+          description: Returned when the customer already has an assigned account, or when no accounts are available.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error: No available accounts in the pool
+  /api/v1/customers/{customer_id}/accounts/{id}:
+    get:
+      summary: Get a customer's bank account
+      tags:
+        - Bank Accounts
+      parameters:
+        - name: customer_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+          example: 01a1bcfc-6519-763a-a913-3c0a1d5140cf
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+          example: 01a1bcfc-6518-7305-8304-e79ee2e547a1
+      responses:
+        '200':
+          description: Retrieves a single bank account for the given customer. Returns 404 if the account does not exist or does not belong to the customer.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    $ref: '#/components/schemas/BankAccount'
+                required:
+                  - data
+              example:
+                data:
+                  id: 01a1bcfc-6506-7b71-af5f-1cfeb7fbb086
+                  account_number: 0060505-00
+                  account_status: active
+                  available_balance: '80.0'
+                  balance: '100.0'
+                  bank_provider_id: 01a1bcfc-6505-71d2-8799-6e254503a653
+                  created_at: '2026-11-08T21:06:59Z'
+                  customer_id: 01a1bcfc-6500-7dc4-88f7-fbd1ccbd1f39
+                  pending_outbound: '20.0'
+                  status: assigned
+                  updated_at: '2026-11-08T21:06:59Z'
+        '404':
+          description: The account does not exist, or it belongs to a different customer.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error: Not found
+    patch:
+      summary: Update a bank account
+      tags:
+        - Bank Accounts
+      parameters:
+        - name: customer_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+          example: 01a1bcfc-65eb-7e7b-9b2f-dff8b3e4754c
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+          example: 01a1bcfc-65f0-7c83-bfa4-5c2f6c800038
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                account:
+                  type: object
+                  properties:
+                    account_status:
+                      type: string
+                  required:
+                    - account_status
+              required:
+                - account
+            example:
+              account:
+                account_status: active
+      responses:
+        '200':
+          description: Updates a customer's bank account. Only `account_status` is mutable; valid values are `active` and `inactive`.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    $ref: '#/components/schemas/BankAccount'
+                required:
+                  - data
+              example:
+                data:
+                  id: 01a1bcfc-65c4-79b5-adef-35775750e122
+                  account_number: 0060900-00
+                  account_status: active
+                  available_balance: '80.0'
+                  balance: '100.0'
+                  bank_provider_id: 01a1bcfc-65c2-71e6-99af-5187553d127d
+                  created_at: '2026-11-08T21:07:00Z'
+                  customer_id: 01a1bcfc-65c3-749b-99f0-4233aabaf630
+                  pending_outbound: '20.0'
+                  status: assigned
+                  updated_at: '2026-11-08T21:07:00Z'
+        '403':
+          description: The credential is missing the `customers:write` scope.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error: Forbidden
+        '404':
+          description: The account does not exist, or it belongs to a different customer.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error: Not found
+        '422':
+          description: The supplied `account_status` is not one of the allowed values (`active`, `inactive`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error: '''pending'' is not a valid account_status'
+  /api/v1/customers/{id}:
+    delete:
+      summary: Delete a customer
+      tags:
+        - Customers
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+          example: 01a1bcfc-66e9-797e-9ed2-43701b9db6e9
+      responses:
+        '204':
+          description: Soft-deletes a customer. The customer becomes hidden from list and lookup endpoints; their existing accounts and transactions are retained.
+        '403':
+          description: The credential is missing the `customers:write` scope.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error: Forbidden
+        '404':
+          description: No customer with the supplied external id exists for this tenant.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error: Not found
+    get:
+      summary: Get a customer
+      tags:
+        - Customers
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+          example: 01a1bcfc-6689-7e93-b489-0706442019aa
+      responses:
+        '200':
+          description: Retrieves a single customer by its external id.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      id:
+                        type: string
+                        format: uuid
+                      created_at:
+                        type: string
+                        format: date-time
+                      legal_name:
+                        type: 'null'
+                      updated_at:
+                        type: string
+                        format: date-time
+                    required:
+                      - id
+                      - created_at
+                      - legal_name
+                      - updated_at
+                required:
+                  - data
+              example:
+                data:
+                  id: 01a1bcfc-667c-7fb2-bf15-b1286d0c0694
+                  created_at: '2026-11-08T21:07:00Z'
+                  legal_name: null
+                  updated_at: '2026-11-08T21:07:00Z'
+        '403':
+          description: The credential is missing the `customers:read` scope.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error: Forbidden
+        '404':
+          description: No customer with the supplied external id exists for this tenant.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error: Not found
+    patch:
+      summary: Update a customer
+      tags:
+        - Customers
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+          example: 01a1bcfc-66d8-7d6a-9476-a30f331aa4c8
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                customer:
+                  type: object
+                  properties:
+                    legal_name:
+                      type: string
+                  required:
+                    - legal_name
+              required:
+                - customer
+            example:
+              customer:
+                legal_name: Aroha Te Rangi
+      responses:
+        '200':
+          description: Updates an existing customer. The request body accepts a `customer` object; `legal_name` is currently the only mutable field.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      id:
+                        type: string
+                        format: uuid
+                      created_at:
+                        type: string
+                        format: date-time
+                      legal_name:
+                        type: string
+                      updated_at:
+                        type: string
+                        format: date-time
+                    required:
+                      - id
+                      - created_at
+                      - legal_name
+                      - updated_at
+                required:
+                  - data
+              example:
+                data:
+                  id: 01a1bcfc-66b6-7015-ada8-0910acc73fea
+                  created_at: '2026-11-08T21:07:00Z'
+                  legal_name: Aroha Te Rangi
+                  updated_at: '2026-11-08T21:07:00Z'
+        '403':
+          description: The credential is missing the `customers:write` scope.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error: Forbidden
+        '404':
+          description: No customer with the supplied external id exists for this tenant.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error: Not found
+  /api/v1/payments:
+    post:
+      summary: Create a payment
+      tags:
+        - Payments
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                bank_account_id:
+                  type: string
+                  format: uuid
+                amount:
+                  type: string
+                idempotency_key:
+                  type: string
+                details:
+                  type: object
+                  properties:
+                    payee_account_number:
+                      type: string
+                    payee_account_name:
+                      type: string
+                    payor_account_name:
+                      type: string
+                    particulars:
+                      type: string
+                    code:
+                      type: string
+                    reference:
+                      type: string
+                  required:
+                    - payee_account_number
+                    - payee_account_name
+                    - payor_account_name
+                    - reference
+                submit_at:
+                  type: string
+                  format: date-time
+              required:
+                - bank_account_id
+                - amount
+                - idempotency_key
+                - details
+            example:
+              bank_account_id: 01a1bcfc-685b-72bc-9950-af12c26974c9
+              amount: '100.00'
+              idempotency_key: test-key-1a95174d-7b2d-4e84-8a06-397eabcf1940
+              details:
+                payee_account_number: 12-3009-1234560-00
+                payee_account_name: John Smith
+                payor_account_name: Acme Corp
+                particulars: JAN2024
+                code: RENT
+                reference: INV-001
+              submit_at: '2026-11-09T21:07:00Z'
+      responses:
+        '202':
+          description: '`details.particulars`, `details.code`, and `details.reference` are each optional individually — at least one must be present. The other two may be omitted.'
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    $ref: '#/components/schemas/PaymentInstruction'
+                required:
+                  - data
+              example:
+                data:
+                  id: 01a1bcfc-685f-73c3-a436-cb0db574db2d
+                  amount: '100.0'
+                  created_at: '2026-11-08T21:07:00Z'
+                  details:
+                    payee_account_number: 12-3009-1234560-00
+                    payee_account_name: John Smith
+                    payor_account_name: Acme Corp
+                    reference: INV-001
+                    code: RENT
+                    particulars: JAN2024
+                  status: accepted
+                  submit_at: '2026-11-08T21:07:00Z'
+                  updated_at: '2026-11-08T21:07:00Z'
+        '403':
+          description: The credential is missing the `payments:write` scope.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error: Forbidden
+        '422':
+          description: The request body failed validation. The `error` field contains a human-readable description of the first failure (e.g. missing or invalid `amount`, `bank_account_id`, `details.payee_account_number`, etc.).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error: Amount can't be blank, Amount is not a number
+  /api/v1/payments/{id}:
+    get:
+      summary: Get a payment
+      tags:
+        - Payments
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+          example: df7f89b0-4e73-40f1-8dc2-9ffdbf6a924a
+      responses:
+        '200':
+          description: Retrieves a payment by id. The `status` field reflects the latest known state — `accepted`, `pending`, `completed`, `cancelled`, or `rejected`.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    $ref: '#/components/schemas/PaymentInstruction'
+                required:
+                  - data
+              example:
+                data:
+                  id: bfa939a5-60d2-492f-bbae-65ad1a1efabe
+                  amount: '100.0'
+                  created_at: '2026-11-08T21:07:00Z'
+                  details:
+                    code: RENT
+                    reference: INV-001
+                    particulars: JAN2024
+                    payee_account_name: John Smith
+                    payor_account_name: Acme Corp
+                    payee_account_number: 12-3009-1234560-00
+                  status: accepted
+                  submit_at: '2026-11-08T21:07:00Z'
+                  updated_at: '2026-11-08T21:07:00Z'
+        '403':
+          description: The credential is missing the `payments:read` scope.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error: Forbidden
+        '404':
+          description: No payment instruction with the supplied id exists for this tenant.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error: Not found
+  /api/v1/ping:
+    get:
+      summary: Identify the calling credential
+      tags:
+        - Ping
+      responses:
+        '200':
+          description: Returns the tenant and scopes associated with the API credential used for the request. Use this to verify connectivity and inspect the granted scopes.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    $ref: '#/components/schemas/Ping'
+                required:
+                  - data
+              example:
+                data:
+                  created_at: '2026-11-08T21:07:00Z'
+                  key_id: e08abe51b798
+                  scopes:
+                    - customers:read
+                    - customers:write
+                  tenant_id: 01a1bcfc-68c3-73fe-b419-c347b41002fb
+                  tenant_name: Tenant 1962
+                  updated_at: '2026-11-08T21:07:00Z'
+        '401':
+          description: The supplied `x-api-key` does not match any active credential.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error: Unauthorized
+  /api/v1/sandbox/inbound_transactions:
+    post:
+      summary: Simulate an inbound transaction
+      tags:
+        - Sandbox
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                bank_account_id:
+                  type: string
+                  format: uuid
+                amount:
+                  type: string
+                payor_account_number:
+                  type: string
+                payor_name:
+                  type: string
+                unique_identifier:
+                  type: string
+              required:
+                - bank_account_id
+                - amount
+                - payor_account_number
+                - payor_name
+            example:
+              bank_account_id: 01a1bcfc-6982-70e3-b610-c7e871df2a08
+              amount: '100.00'
+              payor_account_number: 12-3009-9999999-00
+              payor_name: Sandbox Payor
+              unique_identifier: caller-key-123
+      responses:
+        '201':
+          description: Pass `unique_identifier` to set the idempotency key explicitly; omit it to have one generated.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    $ref: '#/components/schemas/InboundTransaction'
+                required:
+                  - data
+              example:
+                data:
+                  id: 01a1bcfc-6989-7319-9a02-cb1fd5c91617
+                  amount: '100.0'
+                  completed_at: '2026-11-08T21:07:01Z'
+                  created_at: '2026-11-08T21:07:01Z'
+                  details: {}
+                  payor_account_number: 12-3009-9999999-00
+                  payor_name: Sandbox Payor
+                  status: completed
+                  unique_identifier: caller-key-123
+                  updated_at: '2026-11-08T21:07:01Z'
+        '403':
+          description: The credential is missing the `sandbox:write` scope.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error: Forbidden
+        '422':
+          description: The request body failed validation, or the supplied `bank_account_id` does not belong to this tenant. The `error` field contains a human-readable description of the first failure.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error: 'Failed to create inbound transaction: Validation failed: Payor account number can''t be blank'
+x-webhooks:
+  payment.completed:
+    post:
+      operationId: webhook_payment_completed
+      summary: Payment completed
+      description: |-
+        Sent when the bank confirms settlement of an outbound payment created via `POST /api/v1/payments`.
+
+        Event type: `payment.completed`. Respond with any `2xx` status to acknowledge receipt; other responses are retried with backoff.
+      tags:
+        - Webhooks
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PaymentCompletedEvent'
+      responses:
+        2XX:
+          description: Delivery acknowledged.
+  payment.rejected:
+    post:
+      operationId: webhook_payment_rejected
+      summary: Payment rejected
+      description: |-
+        Sent when the bank rejects an outbound payment. `reason` carries the bank's explanation when one is available.
+
+        Event type: `payment.rejected`. Respond with any `2xx` status to acknowledge receipt; other responses are retried with backoff.
+      tags:
+        - Webhooks
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PaymentRejectedEvent'
+      responses:
+        2XX:
+          description: Delivery acknowledged.
+  payment.cancelled:
+    post:
+      operationId: webhook_payment_cancelled
+      summary: Payment cancelled
+      description: |-
+        Sent when an outbound payment is cancelled before it reaches the bank.
+
+        Event type: `payment.cancelled`. Respond with any `2xx` status to acknowledge receipt; other responses are retried with backoff.
+      tags:
+        - Webhooks
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PaymentCancelledEvent'
+      responses:
+        2XX:
+          description: Delivery acknowledged.
+  payment.received:
+    post:
+      operationId: webhook_payment_received
+      summary: Payment received
+      description: |-
+        Sent when money arrives at one of your customers' bank accounts. The credited transaction also appears in `GET /api/v1/accounts/{account_id}/transactions`.
+
+        Event type: `payment.received`. Respond with any `2xx` status to acknowledge receipt; other responses are retried with backoff.
+      tags:
+        - Webhooks
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PaymentReceivedEvent'
+      responses:
+        2XX:
+          description: Delivery acknowledged.
+components:
+  securitySchemes:
+    ApiKey:
+      type: apiKey
+      name: x-api-key
+      in: header
+      description: Send the `x-api-key` header on every request. See the Authentication section above for details.
+  schemas:
+    Error:
+      type: object
+      description: A standard error response. The `error` field contains a human-readable message describing why the request failed.
+      properties:
+        error:
+          type: string
+      required:
+        - error
+    PaginationLinks:
+      type: object
+      description: Cursor-based pagination links. `first` always points to the start of the collection. `next` is present only when more records exist; when absent, the current page is the last.
+      properties:
+        first:
+          type: string
+          description: URL of the first page (with the same `limit` as the current request).
+        next:
+          type: string
+          description: URL of the next page, or absent if no more records exist.
+      required:
+        - first
+    Customer:
+      type: object
+      description: A customer of the tenant. Each customer can have one bank account assigned.
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: Stable identifier for the customer (the customer's `external_id`).
+        legal_name:
+          type: string
+          maxLength: 140
+          nullable: true
+          description: The customer's registered legal name, used to answer Confirmation of Payee checks. Null when not supplied; accounts belonging to a customer without a legal name cannot be name-matched.
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+      required:
+        - id
+        - created_at
+        - updated_at
+    BankAccount:
+      type: object
+      description: A bank account, optionally assigned to a customer.
+      properties:
+        id:
+          type: string
+          format: uuid
+        account_number:
+          type: string
+          description: NZ bank account number in the format `BB-bbbb-AAAAAAA-SSS`.
+        status:
+          type: string
+          enum:
+            - available
+            - assigned
+            - suspended
+            - closed
+          description: Lifecycle of the account. `available` accounts can be assigned to a customer; `assigned` accounts are in active use.
+        account_status:
+          type: string
+          enum:
+            - active
+            - inactive
+          description: Whether the account is accepting transactions. Inactive accounts reject new payments.
+        bank_provider_id:
+          type: string
+          format: uuid
+          description: Identifier of the underlying bank provider holding the account.
+        customer_id:
+          type: string
+          format: uuid
+          nullable: true
+          description: The customer this account is assigned to. Null when `status` is `available`.
+        balance:
+          type: string
+          description: Current cleared balance, as a decimal string with up to 2 fractional digits.
+        pending_outbound:
+          type: string
+          description: Sum of accepted/submitted outbound payments not yet settled, as a decimal string.
+        available_balance:
+          type: string
+          description: '`balance` minus `pending_outbound`. The amount available to spend right now.'
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+      required:
+        - id
+        - account_number
+        - status
+        - account_status
+        - bank_provider_id
+        - balance
+        - pending_outbound
+        - available_balance
+        - created_at
+        - updated_at
+    PaymentDetails:
+      type: object
+      description: Payee, payor, and reference information for a payment instruction. At least one of `particulars`, `code`, or `reference` must be present.
+      properties:
+        payee_account_number:
+          type: string
+          description: NZ bank account number to credit, in the format `BB-bbbb-AAAAAAA-SSS`. Validated against the NZ checksum.
+        payee_account_name:
+          type: string
+        payor_account_name:
+          type: string
+        particulars:
+          type: string
+          maxLength: 12
+        code:
+          type: string
+          maxLength: 12
+        reference:
+          type: string
+          maxLength: 12
+      required:
+        - payee_account_number
+        - payee_account_name
+        - payor_account_name
+    InboundTransactionDetails:
+      type: object
+      description: Payor-supplied references carried on an inbound credit, as reported on the bank statement. Keys the bank left blank are omitted, so this can be an empty object. Sandbox inbound transactions always have empty details.
+      properties:
+        particulars:
+          type: string
+          maxLength: 12
+          description: Particulars field entered by the payor.
+        code:
+          type: string
+          maxLength: 12
+          description: Code field entered by the payor.
+        from_reference:
+          type: string
+          maxLength: 12
+          description: Reference field entered by the payor.
+      example:
+        particulars: ACME PAYROLL
+        code: INV-A001
+        from_reference: AUG-2026
+    PaymentInstruction:
+      type: object
+      description: An outbound payment. Created in `accepted` state, then progresses asynchronously to `pending` (awaiting bank settlement) and finally `completed`, or terminal `cancelled`/`rejected`.
+      properties:
+        id:
+          type: string
+          format: uuid
+        amount:
+          type: string
+          description: Amount to pay, as a decimal string with up to 2 fractional digits. Must be greater than zero.
+        status:
+          type: string
+          enum:
+            - accepted
+            - pending
+            - completed
+            - cancelled
+            - rejected
+          description: Public status of the payment.
+        details:
+          $ref: '#/components/schemas/PaymentDetails'
+        submit_at:
+          type: string
+          format: date-time
+          nullable: true
+          description: When the instruction was/will be submitted to the bank. Null for instructions awaiting submission.
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+      required:
+        - id
+        - amount
+        - status
+        - details
+        - created_at
+        - updated_at
+    AccountTransaction:
+      type: object
+      description: A historical entry on a bank account. Inbound transactions are credits; outbound transactions originate from payment instructions.
+      properties:
+        id:
+          type: string
+          format: uuid
+        direction:
+          type: string
+          enum:
+            - credit
+            - debit
+          description: '`credit` for inbound transactions, `debit` for outbound.'
+        amount:
+          type: string
+          description: Transaction amount, as a decimal string with up to 2 fractional digits. Always positive.
+        details:
+          type: object
+          description: Free-form transaction metadata. Shape varies by source.
+        running_balance:
+          type: string
+          nullable: true
+          description: Account balance after this transaction. Populated for completed rows only; null for in-flight rows.
+          example: '30.00'
+        status:
+          type: string
+          enum:
+            - completed
+            - pending
+            - cancelled
+            - rejected
+          description: Public status of the transaction.
+        occurred_at:
+          type: string
+          format: date-time
+          description: When the transaction took effect on the account.
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+      required:
+        - id
+        - direction
+        - amount
+        - details
+        - status
+        - occurred_at
+    InboundTransaction:
+      type: object
+      description: A simulated inbound transaction created via the sandbox endpoint.
+      properties:
+        id:
+          type: string
+          format: uuid
+        status:
+          type: string
+          enum:
+            - completed
+          description: Sandbox inbound transactions complete immediately.
+        amount:
+          type: string
+          description: Amount credited, as a decimal string with up to 2 fractional digits.
+        payor_account_number:
+          type: string
+        payor_name:
+          type: string
+        unique_identifier:
+          type: string
+          description: Idempotency key for the inbound transaction. Auto-generated when not supplied.
+        details:
+          $ref: '#/components/schemas/InboundTransactionDetails'
+        completed_at:
+          type: string
+          format: date-time
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+      required:
+        - id
+        - status
+        - amount
+        - payor_account_number
+        - payor_name
+        - unique_identifier
+        - completed_at
+        - created_at
+        - updated_at
+    Ping:
+      type: object
+      description: Information about the credential used to authenticate the request.
+      properties:
+        tenant_id:
+          type: string
+          format: uuid
+        tenant_name:
+          type: string
+        key_id:
+          type: string
+          description: The credential's key identifier (echo of the `x-api-key` header).
+        scopes:
+          type: array
+          items:
+            type: string
+          description: Scopes granted to this credential, e.g. `customers:read`, `payments:write`.
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+      required:
+        - tenant_id
+        - tenant_name
+        - key_id
+        - scopes
+    PaymentCompletedEvent:
+      type: object
+      description: Body of a `payment.completed` webhook. The bank has confirmed settlement of an outbound payment.
+      properties:
+        api_version:
+          type: string
+          enum:
+            - '2026-09-10'
+          description: Version of the webhook payload format.
+        event_type:
+          type: string
+          enum:
+            - payment.completed
+          description: Which event this delivery carries.
+        data:
+          type: object
+          properties:
+            id:
+              type: string
+              format: uuid
+              description: The payment `id` returned by `POST /api/v1/payments`. The same id appears on the debit row in `GET /api/v1/accounts/{account_id}/transactions`.
+            amount:
+              type: string
+              description: Amount paid, as a decimal string.
+              example: '100.0'
+            details:
+              $ref: '#/components/schemas/PaymentDetails'
+          required:
+            - id
+            - amount
+            - details
+      required:
+        - api_version
+        - event_type
+        - data
+    PaymentRejectedEvent:
+      type: object
+      description: Body of a `payment.rejected` webhook. The bank rejected an outbound payment.
+      properties:
+        api_version:
+          type: string
+          enum:
+            - '2026-09-10'
+          description: Version of the webhook payload format.
+        event_type:
+          type: string
+          enum:
+            - payment.rejected
+          description: Which event this delivery carries.
+        data:
+          type: object
+          properties:
+            id:
+              type: string
+              format: uuid
+              description: The payment `id` returned by `POST /api/v1/payments`. The same id appears on the debit row in `GET /api/v1/accounts/{account_id}/transactions`.
+            reason:
+              type: string
+              nullable: true
+              description: Why the bank rejected the payment, when known.
+              example: Insufficient funds
+          required:
+            - id
+      required:
+        - api_version
+        - event_type
+        - data
+    PaymentCancelledEvent:
+      type: object
+      description: Body of a `payment.cancelled` webhook. A payment was cancelled before it was submitted to the bank.
+      properties:
+        api_version:
+          type: string
+          enum:
+            - '2026-09-10'
+          description: Version of the webhook payload format.
+        event_type:
+          type: string
+          enum:
+            - payment.cancelled
+          description: Which event this delivery carries.
+        data:
+          type: object
+          properties:
+            id:
+              type: string
+              format: uuid
+              description: The payment `id` returned by `POST /api/v1/payments`. The same id appears on the debit row in `GET /api/v1/accounts/{account_id}/transactions`.
+            reason:
+              type: string
+              nullable: true
+              description: Why the payment was cancelled, when known.
+              example: Cancelled by tenant
+          required:
+            - id
+      required:
+        - api_version
+        - event_type
+        - data
+    PaymentReceivedEvent:
+      type: object
+      description: Body of a `payment.received` webhook. Money has arrived at one of your customers' bank accounts.
+      properties:
+        api_version:
+          type: string
+          enum:
+            - '2026-09-10'
+          description: Version of the webhook payload format.
+        event_type:
+          type: string
+          enum:
+            - payment.received
+          description: Which event this delivery carries.
+        data:
+          type: object
+          properties:
+            id:
+              type: string
+              format: uuid
+              description: The transaction `id` of the credit row in `GET /api/v1/accounts/{account_id}/transactions`.
+            amount:
+              type: string
+              description: Amount credited, as a decimal string.
+              example: '100.0'
+            details:
+              $ref: '#/components/schemas/InboundTransactionDetails'
+          required:
+            - id
+            - amount
+            - details
+      required:
+        - api_version
+        - event_type
+        - data

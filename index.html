@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Levy Ledger · Pulley sandbox demo</title>
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <div>
+        <h1>Levy Ledger</h1>
+        <p class="subtitle">A sample body corporate app on the Pulley sandbox API</p>
+      </div>
+      <div id="tenant" class="tenant">Connecting…</div>
+    </header>
+    <main class="layout">
+      <section class="panel" id="bodies-panel"></section>
+      <section class="panel" id="account-panel"></section>
+      <section class="panel log" id="log-panel">
+        <h2>API calls</h2>
+        <ol id="log"></ol>
+      </section>
+    </main>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
