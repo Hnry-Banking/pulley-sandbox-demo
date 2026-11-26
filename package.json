@@ -4,7 +4,7 @@
   "version": "0.0.1",
   "private": true,
   "scripts": {
-    "spec:sync": "cp ../pulley-docs/openapi/spec.yml openapi/spec.yml",
+    "spec:sync": "curl -fsSL https://docs.pulleypayments.com/openapi.yml -o openapi/spec.yml",
     "types": "openapi-typescript openapi/spec.yml -o src/pulley.d.ts",
     "dev": "vite",
     "build": "tsc --noEmit && vite build",

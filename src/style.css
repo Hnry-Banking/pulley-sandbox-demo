@@ -136,6 +136,7 @@ form .row {
 }
 
 input,
+select,
 button.primary {
   font: inherit;
   padding: 7px 10px;
@@ -200,6 +201,49 @@ td.amount {
 
 .debit {
   color: var(--debit);
+}
+
+ul.payees {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  font-size: 14px;
+}
+
+ul.payees li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--border);
+}
+
+ul.payees li button {
+  margin-left: auto;
+  padding: 3px 8px;
+}
+
+.cop {
+  display: grid;
+  gap: 2px;
+  margin-top: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-left: 4px solid var(--accent);
+  border-radius: 6px;
+  font-size: 13px;
+}
+
+.cop-success {
+  border-left-color: var(--credit);
+}
+
+.cop-warning {
+  border-left-color: #c98a00;
+}
+
+.cop-danger {
+  border-left-color: var(--debit);
 }
 
 .error {

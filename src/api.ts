@@ -5,6 +5,8 @@ export type BankAccount = components["schemas"]["BankAccount"];
 export type AccountTransaction = components["schemas"]["AccountTransaction"];
 export type PaymentInstruction = components["schemas"]["PaymentInstruction"];
 export type Ping = components["schemas"]["Ping"];
+export type Payee = components["schemas"]["Payee"];
+export type CopNotification = components["schemas"]["CopNotification"];
 
 export type RequestLogEntry = {
   method: string;
@@ -18,8 +20,14 @@ export class PulleyApiError extends Error {
   constructor(
     readonly status: number,
     message: string,
+    readonly body?: unknown,
   ) {
     super(`${status}: ${message}`);
+  }
+
+  get copNotification(): CopNotification | undefined {
+    const body = this.body as { error?: { cop?: { notification?: CopNotification } } } | undefined;
+    return body?.error?.cop?.notification;
   }
 }
 
@@ -55,14 +63,17 @@ type FetchResult<T> = { data?: T; error?: unknown; response: Response };
 export async function unwrap<T>(call: Promise<FetchResult<T>>): Promise<T> {
   const { data, error, response } = await call;
   if (error !== undefined || data === undefined) {
-    throw new PulleyApiError(response.status, errorMessage(error) ?? response.statusText);
+    throw new PulleyApiError(response.status, errorMessage(error) ?? response.statusText, error);
   }
   return data;
 }
 
 function errorMessage(error: unknown): string | undefined {
   if (typeof error === "object" && error !== null && "error" in error) {
-    return String(error.error);
+    return typeof error.error === "object" && error.error !== null ? errorMessage(error.error) : String(error.error);
+  }
+  if (typeof error === "object" && error !== null && "code" in error && "message" in error) {
+    return `${String(error.code)}: ${String(error.message)}`;
   }
   if (typeof error === "object" && error !== null && "message" in error) {
     return String(error.message);

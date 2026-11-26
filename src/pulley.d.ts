@@ -11,7 +11,14 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List a bank account's transactions */
+        /**
+         * List a Pulley Account's transactions
+         * @description Lists transactions on a Pulley Account, ordered by `occurred_at` descending.
+         *     Each row has a `direction` (`credit` or `debit`), `amount`, `status`, and
+         *     `running_balance` — the latter is populated for completed rows and `null`
+         *     for in-flight rows. Keyset-paginated; follow `links.next` for older
+         *     transactions.
+         */
         get: {
             parameters: {
                 query?: {
@@ -22,14 +29,14 @@ export interface paths {
                 };
                 header?: never;
                 path: {
-                    /** @example 01a1bcfc-639b-710a-8664-6d3c8bc5b6d8 */
+                    /** @example 01a2105d-12e4-7f30-9b73-62a37c50d086 */
                     account_id: string;
                 };
                 cookie?: never;
             };
             requestBody?: never;
             responses: {
-                /** @description Returns transactions for the given bank account, ordered by `occurred_at` descending. `running_balance` is populated for completed rows and `null` for in-flight rows. Results are keyset-paginated; follow `links.next` for subsequent pages. */
+                /** @description Returns transactions for the given Pulley Account, ordered by `occurred_at` descending. `running_balance` is populated for completed rows and `null` for in-flight rows. Results are keyset-paginated; follow `links.next` for subsequent pages. */
                 200: {
                     headers: {
                         [name: string]: unknown;
@@ -39,27 +46,27 @@ export interface paths {
                          * @example {
                          *       "data": [
                          *         {
-                         *           "id": "6d6c974c-0b3b-446c-8ada-f442dec98752",
+                         *           "id": "119c4e04-f7e7-4f07-9944-4ca6a2986e4a",
                          *           "amount": "10.0",
                          *           "details": {},
                          *           "direction": "credit",
-                         *           "occurred_at": "2026-11-07T21:06:59Z",
+                         *           "occurred_at": "2026-11-24T01:41:04Z",
                          *           "running_balance": "30.0",
                          *           "status": "completed"
                          *         },
                          *         {
-                         *           "id": "60e0f847-237f-4987-9bcc-26a444f136aa",
+                         *           "id": "ff3ae5c7-9c6b-4701-9ee2-ae76ccf202f0",
                          *           "amount": "10.0",
                          *           "details": {},
                          *           "direction": "credit",
-                         *           "occurred_at": "2026-11-06T21:06:59Z",
+                         *           "occurred_at": "2026-11-23T01:41:04Z",
                          *           "running_balance": "20.0",
                          *           "status": "completed"
                          *         }
                          *       ],
                          *       "links": {
-                         *         "first": "/api/v1/accounts/01a1bcfc-62fd-7d22-8f25-509ff92e4790/transactions?limit=2",
-                         *         "next": "/api/v1/accounts/01a1bcfc-62fd-7d22-8f25-509ff92e4790/transactions?limit=2&page=WyIyMDI2LTExLTA2VDIxOjA2OjU5LjQ1N1oiLCIwMWExYmNmYy02MzAzLTdiZjMtOGY2My1jYzE3MGZlOWIxNjgiXQ"
+                         *         "first": "/api/v1/accounts/01a2105d-1298-78e2-8f27-79f60b7b3a52/transactions?limit=2",
+                         *         "next": "/api/v1/accounts/01a2105d-1298-78e2-8f27-79f60b7b3a52/transactions?limit=2&page=WyIyMDI2LTExLTIzVDAxOjQxOjA0LjgwMVoiLCIwMWEyMTA1ZC0xMmEzLTc4ZTYtYjAxOC03ZmU1ZThlZDM4OTkiXQ"
                          *       }
                          *     }
                          */
@@ -83,7 +90,7 @@ export interface paths {
                         "application/json": components["schemas"]["Error"];
                     };
                 };
-                /** @description The bank account does not exist, or it belongs to a different tenant. */
+                /** @description The Pulley Account does not exist, or it belongs to a different tenant. */
                 404: {
                     headers: {
                         [name: string]: unknown;
@@ -116,7 +123,46 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Check a payee name against an account */
+        /**
+         * Check a payee name against an account
+         * @description Runs a Confirmation of Payee check against an account held at a bank,
+         *     and returns what the scheme answered.
+         *
+         *     This is a lookup. It records the check but creates no payee, and a
+         *     payment cannot use it. To pay an account, create a payee with
+         *     `POST /api/v1/customers/{customer_id}/payees`, which runs its own check
+         *     and decides whether the payee can be paid.
+         *
+         *     `account_type` is required and is not inferred: the account sits at
+         *     a bank, so Pulley Payments has no basis to guess whether it is personal or
+         *     business. Sending the wrong one produces a `BANM` or `PANM` scheme code,
+         *     which is relayed to you rather than silently retried.
+         *
+         *     Every check returns a `notification`: the heading, icon and colour you
+         *     must show your user, as the GetVerified NZ Confirmation of Payee UX/UI
+         *     Guide requires. Pick what to show from `notification.key`, not from
+         *     `match_result` or `scheme.code`.
+         *
+         *     **Sandbox.** The sandbox does not call the scheme. It picks the answer
+         *     from your input, so you can test every outcome:
+         *
+         *     - Put a scheme code as a word in `account_name`, such as
+         *       `Jane banm Smith`, and the answer carries that code: `banm`, `panm`,
+         *       `mbam`, `bamm` and `pamm` give `partial_match`, and `annm` gives
+         *       `no_match`.
+         *     - Put one of these words in `account_name` for the result it names:
+         *       `full_match`, `partial_match` (as `MBAM`), `no_match` (as `ANNM`),
+         *       `ac01`, `acns`, `bsbf`, or `service_unavailable`. `timeout` makes the
+         *       check time out, so you get `service_unavailable`.
+         *     - These `account_number`s, from GetVerified's test pack, give a fixed
+         *       result whatever the name: `5500020116194030` (`full_match`),
+         *       `0205060262753000` (`partial_match`), `5300020116194030`
+         *       (`service_unavailable`), `0201109990510014`
+         *       (`account_type_not_supported`), `1231920148360030`
+         *       (`invalid_account_number`) and `5500200116194030`
+         *       (`branch_state_branch_fault`).
+         *     - Any other input gives `full_match`.
+         */
         post: {
             parameters: {
                 query?: never;
@@ -156,21 +202,41 @@ export interface paths {
                          *           "code": "ANNM",
                          *           "matched": false,
                          *           "provider": "get_verified"
+                         *         },
+                         *         "notification": {
+                         *           "key": "no_match",
+                         *           "heading": "Not a match",
+                         *           "icon": "exclamation_circle",
+                         *           "colour": "danger"
                          *         }
                          *       }
                          *     }
                          */
                         "application/json": {
-                            data: {
-                                match_result: string;
-                                reason: string;
-                                scheme: {
-                                    code: string;
-                                    matched: boolean;
-                                    provider: string;
-                                };
-                            };
+                            data: components["schemas"]["CopNameVerification"];
                         };
+                    };
+                };
+                /** @description The check did not run. `error.code` says why, and `error.fields` names the field when the error belongs to one. */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        /**
+                         * @example {
+                         *       "error": {
+                         *         "code": "validation_failed",
+                         *         "message": "Account type must be one of Personal, Business",
+                         *         "fields": {
+                         *           "account_type": [
+                         *             "must be one of Personal, Business"
+                         *           ]
+                         *         }
+                         *       }
+                         *     }
+                         */
+                        "application/json": components["schemas"]["CopError"];
                     };
                 };
             };
@@ -188,7 +254,14 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List customers */
+        /**
+         * List customers
+         * @description Lists customers belonging to the authenticated tenant. A *customer*
+         *     represents one of your end-users (account holders, members, etc.); each
+         *     can have at most one Pulley Account assigned. Results are sorted by
+         *     created-at descending and keyset-paginated; follow `links.next` to fetch
+         *     subsequent pages.
+         */
         get: {
             parameters: {
                 query?: {
@@ -213,22 +286,22 @@ export interface paths {
                          * @example {
                          *       "data": [
                          *         {
-                         *           "id": "01a1bcfc-661b-75e6-b1e7-a3840a379be6",
-                         *           "created_at": "2026-11-08T21:07:00Z",
+                         *           "id": "01a2105d-1d83-7b5a-8937-ba1670633cba",
+                         *           "created_at": "2026-11-25T01:41:07Z",
                          *           "legal_name": null,
-                         *           "updated_at": "2026-11-08T21:07:00Z"
+                         *           "updated_at": "2026-11-25T01:41:07Z"
                          *         },
                          *         {
-                         *           "id": "01a1bcfc-661c-719a-9f4b-4be51f4b6d16",
-                         *           "created_at": "2026-11-08T21:07:00Z",
+                         *           "id": "01a2105d-1d86-780a-8a93-a2f10c57d380",
+                         *           "created_at": "2026-11-25T01:41:07Z",
                          *           "legal_name": null,
-                         *           "updated_at": "2026-11-08T21:07:00Z"
+                         *           "updated_at": "2026-11-25T01:41:07Z"
                          *         },
                          *         {
-                         *           "id": "01a1bcfc-661e-76c2-951a-02ef09d703eb",
-                         *           "created_at": "2026-11-08T21:07:00Z",
+                         *           "id": "01a2105d-1d88-73c4-ac8f-2673746e52c0",
+                         *           "created_at": "2026-11-25T01:41:07Z",
                          *           "legal_name": null,
-                         *           "updated_at": "2026-11-08T21:07:00Z"
+                         *           "updated_at": "2026-11-25T01:41:07Z"
                          *         }
                          *       ],
                          *       "links": {
@@ -267,7 +340,18 @@ export interface paths {
             };
         };
         put?: never;
-        /** Create a customer */
+        /**
+         * Create a customer
+         * @description Creates a customer for the authenticated tenant. Provide
+         *     `customer.external_id` to set the id explicitly (recommended — use a UUID
+         *     you control so the customer can be looked up by your own reference), or
+         *     omit it to have one generated. A customer must exist before a bank
+         *     account can be assigned to them.
+         *
+         *     `customer.legal_name` is the customer's registered legal name and is
+         *     optional. It is used to answer Confirmation of Payee checks, so accounts
+         *     belonging to a customer without one cannot be name-matched.
+         */
         post: {
             parameters: {
                 query?: never;
@@ -280,7 +364,7 @@ export interface paths {
                     /**
                      * @example {
                      *       "customer": {
-                     *         "external_id": "f97ee38b-35ca-4e90-b5f9-56a3c4f0205b"
+                     *         "external_id": "572a0885-5189-4977-a745-f7b500568dcb"
                      *       }
                      *     }
                      */
@@ -302,10 +386,10 @@ export interface paths {
                         /**
                          * @example {
                          *       "data": {
-                         *         "id": "f97ee38b-35ca-4e90-b5f9-56a3c4f0205b",
-                         *         "created_at": "2026-11-08T21:07:00Z",
+                         *         "id": "572a0885-5189-4977-a745-f7b500568dcb",
+                         *         "created_at": "2026-11-25T01:41:07Z",
                          *         "legal_name": null,
-                         *         "updated_at": "2026-11-08T21:07:00Z"
+                         *         "updated_at": "2026-11-25T01:41:07Z"
                          *       }
                          *     }
                          */
@@ -351,7 +435,12 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List a customer's bank accounts */
+        /**
+         * List a customer's Pulley Accounts
+         * @description Lists Pulley Accounts assigned to a given customer. Filter by
+         *     `account_status` (`active` or `inactive`) to narrow to operating or
+         *     paused accounts. Keyset-paginated.
+         */
         get: {
             parameters: {
                 query?: {
@@ -364,7 +453,7 @@ export interface paths {
                 };
                 header?: never;
                 path: {
-                    /** @example 01a1bcfc-64f9-7f09-b679-878a489477a4 */
+                    /** @example 01a2105d-1682-7dfe-b860-fd0d601c4635 */
                     customer_id: string;
                 };
                 cookie?: never;
@@ -381,21 +470,21 @@ export interface paths {
                          * @example {
                          *       "data": [
                          *         {
-                         *           "id": "01a1bcfc-64ef-7882-9804-29ee832b5243",
-                         *           "account_number": "0060409-00",
+                         *           "id": "01a2105d-1673-7a51-96ee-94af912c0979",
+                         *           "account_number": "0001302-00",
                          *           "account_status": "inactive",
                          *           "available_balance": "0.0",
                          *           "balance": "0.0",
-                         *           "bank_provider_id": "01a1bcfc-64ea-7f59-981f-25a88219a5b4",
-                         *           "created_at": "2026-11-08T21:06:59Z",
-                         *           "customer_id": "01a1bcfc-64e6-7597-8836-4698d9b5a456",
+                         *           "bank_provider_id": "01a2105d-166c-7980-aa19-bac11f0f94ca",
+                         *           "created_at": "2026-11-25T01:41:05Z",
+                         *           "customer_id": "01a2105d-1664-7b96-b3c7-0b8c75de53d4",
                          *           "pending_outbound": "0.0",
                          *           "status": "assigned",
-                         *           "updated_at": "2026-11-08T21:06:59Z"
+                         *           "updated_at": "2026-11-25T01:41:05Z"
                          *         }
                          *       ],
                          *       "links": {
-                         *         "first": "/api/v1/customers/01a1bcfc-64e5-7fb5-b928-bacd2322a0df/accounts?account_status=inactive&limit=20"
+                         *         "first": "/api/v1/customers/01a2105d-1663-7b8e-9213-3cc9b04e53c1/accounts?account_status=inactive&limit=20"
                          *       }
                          *     }
                          */
@@ -422,13 +511,21 @@ export interface paths {
             };
         };
         put?: never;
-        /** Assign a bank account to a customer */
+        /**
+         * Assign a Pulley Account to a customer
+         * @description Assigns the next available Pulley Account to the customer. The request
+         *     body is empty. Returns 201 with the assigned Pulley Account, including
+         *     its `account_number` (NZ format `BB-bbbb-AAAAAAA-SSS`), `balance`,
+         *     `available_balance`, and `pending_outbound`. Returns 422 if the
+         *     customer already has an assigned account, or if no accounts are
+         *     available.
+         */
         post: {
             parameters: {
                 query?: never;
                 header?: never;
                 path: {
-                    /** @example 01a1bcfc-65a1-73b5-9b4b-e86f10f3f99c */
+                    /** @example 01a2105d-174e-77ce-a2ee-62c93857448e */
                     customer_id: string;
                 };
                 cookie?: never;
@@ -440,7 +537,7 @@ export interface paths {
                 };
             };
             responses: {
-                /** @description Allocates the next available bank account to the given customer. The request body is empty; the assigned account is returned in the response. */
+                /** @description Allocates the next available Pulley Account to the given customer. The request body is empty; the assigned account is returned in the response. */
                 201: {
                     headers: {
                         [name: string]: unknown;
@@ -449,17 +546,17 @@ export interface paths {
                         /**
                          * @example {
                          *       "data": {
-                         *         "id": "01a1bcfc-6555-71c2-8fc1-83c8c65108b6",
-                         *         "account_number": "0502406-00",
+                         *         "id": "01a2105d-16fe-74bf-ac6a-65f977347cd4",
+                         *         "account_number": "0500304-00",
                          *         "account_status": "active",
                          *         "available_balance": "0.0",
                          *         "balance": "0.0",
-                         *         "bank_provider_id": "01a1bcfc-6526-715d-9d67-c9729447c7b8",
-                         *         "created_at": "2026-11-08T21:07:00Z",
-                         *         "customer_id": "01a1bcfc-6529-7b98-8422-80204a977781",
+                         *         "bank_provider_id": "01a2105d-16d0-72e2-a0fa-8e7c03c9c901",
+                         *         "created_at": "2026-11-25T01:41:05Z",
+                         *         "customer_id": "01a2105d-16d6-71eb-93d7-4f573682cb25",
                          *         "pending_outbound": "0.0",
                          *         "status": "assigned",
-                         *         "updated_at": "2026-11-08T21:07:00Z"
+                         *         "updated_at": "2026-11-25T01:41:05Z"
                          *       }
                          *     }
                          */
@@ -511,22 +608,26 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Get a customer's bank account */
+        /**
+         * Get a customer's Pulley Account
+         * @description Retrieves a single Pulley Account belonging to the given customer. Returns
+         *     404 if the account does not exist or does not belong to that customer.
+         */
         get: {
             parameters: {
                 query?: never;
                 header?: never;
                 path: {
-                    /** @example 01a1bcfc-6519-763a-a913-3c0a1d5140cf */
+                    /** @example 01a2105d-16bb-7b4d-91e5-3060b83d3f03 */
                     customer_id: string;
-                    /** @example 01a1bcfc-6518-7305-8304-e79ee2e547a1 */
+                    /** @example 01a2105d-16b9-77a3-8ceb-ce87b826f2f8 */
                     id: string;
                 };
                 cookie?: never;
             };
             requestBody?: never;
             responses: {
-                /** @description Retrieves a single bank account for the given customer. Returns 404 if the account does not exist or does not belong to the customer. */
+                /** @description Retrieves a single Pulley Account for the given customer. Returns 404 if the account does not exist or does not belong to the customer. */
                 200: {
                     headers: {
                         [name: string]: unknown;
@@ -535,17 +636,17 @@ export interface paths {
                         /**
                          * @example {
                          *       "data": {
-                         *         "id": "01a1bcfc-6506-7b71-af5f-1cfeb7fbb086",
-                         *         "account_number": "0060505-00",
+                         *         "id": "01a2105d-169b-767f-98e0-deafa9b5c714",
+                         *         "account_number": "0001409-00",
                          *         "account_status": "active",
                          *         "available_balance": "80.0",
                          *         "balance": "100.0",
-                         *         "bank_provider_id": "01a1bcfc-6505-71d2-8799-6e254503a653",
-                         *         "created_at": "2026-11-08T21:06:59Z",
-                         *         "customer_id": "01a1bcfc-6500-7dc4-88f7-fbd1ccbd1f39",
+                         *         "bank_provider_id": "01a2105d-1697-7eed-bf7b-ea3bf934729f",
+                         *         "created_at": "2026-11-25T01:41:05Z",
+                         *         "customer_id": "01a2105d-168e-7db9-8ac2-1b55db3debb3",
                          *         "pending_outbound": "20.0",
                          *         "status": "assigned",
-                         *         "updated_at": "2026-11-08T21:06:59Z"
+                         *         "updated_at": "2026-11-25T01:41:05Z"
                          *       }
                          *     }
                          */
@@ -575,15 +676,20 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
-        /** Update a bank account */
+        /**
+         * Update a Pulley Account
+         * @description Updates a Pulley Account. Currently only `account_status` is mutable; valid
+         *     values are `active` (account can send and receive funds) and `inactive`
+         *     (account is paused but retains balance and history).
+         */
         patch: {
             parameters: {
                 query?: never;
                 header?: never;
                 path: {
-                    /** @example 01a1bcfc-65eb-7e7b-9b2f-dff8b3e4754c */
+                    /** @example 01a2105d-17ee-724e-8710-a04044c733e0 */
                     customer_id: string;
-                    /** @example 01a1bcfc-65f0-7c83-bfa4-5c2f6c800038 */
+                    /** @example 01a2105d-17f9-7d4d-acb7-86805414efcd */
                     id: string;
                 };
                 cookie?: never;
@@ -605,7 +711,7 @@ export interface paths {
                 };
             };
             responses: {
-                /** @description Updates a customer's bank account. Only `account_status` is mutable; valid values are `active` and `inactive`. */
+                /** @description Updates a customer's Pulley Account. Only `account_status` is mutable; valid values are `active` and `inactive`. */
                 200: {
                     headers: {
                         [name: string]: unknown;
@@ -614,17 +720,17 @@ export interface paths {
                         /**
                          * @example {
                          *       "data": {
-                         *         "id": "01a1bcfc-65c4-79b5-adef-35775750e122",
-                         *         "account_number": "0060900-00",
+                         *         "id": "01a2105d-1797-7e2a-8cf5-afd8f92b773c",
+                         *         "account_number": "0001804-00",
                          *         "account_status": "active",
                          *         "available_balance": "80.0",
                          *         "balance": "100.0",
-                         *         "bank_provider_id": "01a1bcfc-65c2-71e6-99af-5187553d127d",
-                         *         "created_at": "2026-11-08T21:07:00Z",
-                         *         "customer_id": "01a1bcfc-65c3-749b-99f0-4233aabaf630",
+                         *         "bank_provider_id": "01a2105d-1791-78cb-9531-e1cd8cfdeb6f",
+                         *         "created_at": "2026-11-25T01:41:06Z",
+                         *         "customer_id": "01a2105d-1794-756c-9b95-90e86451b9e3",
                          *         "pending_outbound": "20.0",
                          *         "status": "assigned",
-                         *         "updated_at": "2026-11-08T21:07:00Z"
+                         *         "updated_at": "2026-11-25T01:41:06Z"
                          *       }
                          *     }
                          */
@@ -679,6 +785,542 @@ export interface paths {
         };
         trace?: never;
     };
+    "/api/v1/customers/{customer_id}/payees": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List a customer's payees
+         * @description Lists the customer's payees, oldest first. Keyset-paginated. A deleted
+         *     payee is not listed.
+         *
+         *     `cop` is not included. It is returned only by the request that ran the
+         *     check.
+         */
+        get: {
+            parameters: {
+                query?: {
+                    /** @description Maximum number of records to return per page. Defaults to 20, capped at 100. */
+                    limit?: number;
+                    /** @description Opaque keyset cursor token from a previous response's `links.next`. Omit to fetch the first page. */
+                    page?: string;
+                };
+                header?: never;
+                path: {
+                    /** @example 01a2105d-1a4b-7785-b024-baaa15fb326e */
+                    customer_id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The customer's payees. `links.next` is present when there is another page. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        /**
+                         * @example {
+                         *       "data": [
+                         *         {
+                         *           "id": "01a2105d-19dc-767d-9bb6-38372c849d04",
+                         *           "account_name": "Aroha Samuels",
+                         *           "account_number": "1231920148301037",
+                         *           "account_type": "Personal",
+                         *           "acknowledged_at": null,
+                         *           "created_at": "2026-11-25T01:41:06Z",
+                         *           "customer_id": "01a2105d-19d7-732a-b2ae-31083f51263e",
+                         *           "status": "active",
+                         *           "updated_at": "2026-11-25T01:41:06Z"
+                         *         },
+                         *         {
+                         *           "id": "01a2105d-19e1-7599-abb6-96b42b00d66b",
+                         *           "account_name": "Aroha Samuels",
+                         *           "account_number": "1231920148328037",
+                         *           "account_type": "Personal",
+                         *           "acknowledged_at": null,
+                         *           "created_at": "2026-11-25T01:41:06Z",
+                         *           "customer_id": "01a2105d-19d7-732a-b2ae-31083f51263e",
+                         *           "status": "pending_acknowledgement",
+                         *           "updated_at": "2026-11-25T01:41:06Z"
+                         *         }
+                         *       ],
+                         *       "links": {
+                         *         "first": "/api/v1/customers/01a2105d-19d7-732a-b2ae-31083f51263e/payees?limit=20"
+                         *       }
+                         *     }
+                         */
+                        "application/json": {
+                            data: components["schemas"]["Payee"][];
+                            links: components["schemas"]["PaginationLinks"];
+                        };
+                    };
+                };
+                /** @description The credential is missing the `payees:read` scope. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        /**
+                         * @example {
+                         *       "error": "Forbidden"
+                         *     }
+                         */
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        /**
+         * Create a payee
+         * @description Runs a Confirmation of Payee check on the account, and creates the payee
+         *     only if the check passes. A payment must name a payee, so this is how a
+         *     customer's new account to pay gets its check.
+         *
+         *     `account_number` takes 15 or 16 digits with no dashes or spaces, as
+         *     `POST /api/v1/cop/name-verifications` does. The payee stores and returns
+         *     it as 16 digits.
+         *
+         *     `status` is set by the check, so a request that sends it returns `422`.
+         *
+         *     What the check returns decides the outcome:
+         *
+         *     | Check result | Response | Payee |
+         *     |---|---|---|
+         *     | Full match, or `BANM` / `PANM` | `201` | `active` |
+         *     | `MBAM`, `BAMM` or `PAMM` (may be a match) | `201` | `pending_acknowledgement` |
+         *     | Any other result | `422` `cop_rejected` | Not created |
+         *     | The scheme could not be reached | `503` `cop_unavailable` | Not created |
+         *
+         *     Every response where a check ran carries `cop`, with the `notification`
+         *     you must show your user, as the GetVerified NZ Confirmation of Payee
+         *     UX/UI Guide requires. The guide decides whether you show it on a match.
+         *
+         *     A pending payee cannot be paid until the customer acknowledges it. If the
+         *     customer declines, delete the payee.
+         *
+         *     **Sandbox.** The check runs against a stub. A word in `account_name`
+         *     picks the result: `banm` or `panm` (created `active`), `mbam`, `bamm` or
+         *     `pamm` (created `pending_acknowledgement`), `annm`, `ac01`, `acns` or
+         *     `bsbf` (`cop_rejected`), and `service_unavailable` or `timeout`
+         *     (`cop_unavailable`). Any other name is a full match. The sandbox note on
+         *     `POST /api/v1/cop/name-verifications` lists every input.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @example 01a2105d-1945-7333-92fc-c585efa77ac1 */
+                    customer_id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: {
+                content: {
+                    /**
+                     * @example {
+                     *       "account_number": "1231920148301037",
+                     *       "account_name": "Aroha Samuels",
+                     *       "account_type": "Personal"
+                     *     }
+                     */
+                    "application/json": {
+                        account_number: string;
+                        account_name: string;
+                        account_type: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description The payee was created. `status` is `active`, or `pending_acknowledgement` when the check may be a match. A pending payee cannot be paid until the customer acknowledges it. */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["Payee"];
+                        };
+                    };
+                };
+                /** @description No payee was created. `error.code` says why: `validation_failed` (the request is not valid; no check ran), `payee_exists` (the customer already has a payee for this account, and `error.payee_id` is that payee; no check ran) or `cop_rejected` (the check did not pass; show `error.cop.notification` to your user). */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["PayeeError"];
+                    };
+                };
+                /** @description The Confirmation of Payee service could not be reached. No payee was created, so it is safe to retry. */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["PayeeError"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/customers/{customer_id}/payees/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get a payee
+         * @description Returns one of the customer's payees. `cop` is not included. It is
+         *     returned only by the request that ran the check.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @example 01a2105d-1a71-75e0-b7f1-063f5c76192e */
+                    customer_id: string;
+                    /** @example 01a2105d-1a6d-728e-a404-39ad1d7819be */
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The payee. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        /**
+                         * @example {
+                         *       "data": {
+                         *         "id": "01a2105d-1a5a-7554-896d-9354c2025160",
+                         *         "account_name": "Aroha Samuels",
+                         *         "account_number": "1231920148301037",
+                         *         "account_type": "Personal",
+                         *         "acknowledged_at": null,
+                         *         "created_at": "2026-11-25T01:41:06Z",
+                         *         "customer_id": "01a2105d-1a55-7708-a7aa-5e1ff7c17f86",
+                         *         "status": "pending_acknowledgement",
+                         *         "updated_at": "2026-11-25T01:41:06Z"
+                         *       }
+                         *     }
+                         */
+                        "application/json": {
+                            data: components["schemas"]["Payee"];
+                        };
+                    };
+                };
+                /** @description The customer has no payee with this id. A deleted payee, and another customer's payee, return 404. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        /**
+                         * @example {
+                         *       "error": "Not found"
+                         *     }
+                         */
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        /**
+         * Delete a payee
+         * @description Deletes a payee, so the customer can no longer pay it. Use this when the
+         *     customer declines a `pending_acknowledgement` payee.
+         *
+         *     The deleted payee and its Confirmation of Payee checks are kept for
+         *     audit. The customer can add the account again with
+         *     `POST /api/v1/customers/{customer_id}/payees`, which runs a new check.
+         */
+        delete: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @example 01a2105d-1b8a-7221-b8e3-1c25ed2d1511 */
+                    customer_id: string;
+                    /** @example 01a2105d-1b8f-7f46-bc12-9e664629f665 */
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The payee was deleted. */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description The credential is missing the `payees:write` scope. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        /**
+                         * @example {
+                         *       "error": "Forbidden"
+                         *     }
+                         */
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                /** @description The customer has no payee with this id. A payee that is already deleted, and another customer's payee, return 404. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        /**
+                         * @example {
+                         *       "error": "Not found"
+                         *     }
+                         */
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+            };
+        };
+        options?: never;
+        head?: never;
+        /**
+         * Update a payee
+         * @description Changes a payee's `account_name` or `account_type`, or both, and runs a
+         *     new Confirmation of Payee check on the result. Send only the fields that
+         *     change. `account_number` cannot change. To pay another account, create a
+         *     new payee. `status` is set by the check, so a request that sends it
+         *     returns `422`. To make a pending payee active, call
+         *     `POST /api/v1/customers/{customer_id}/payees/{id}/acknowledgement`.
+         *
+         *     What the check returns decides the outcome:
+         *
+         *     | Check result | Response | Payee |
+         *     |---|---|---|
+         *     | Full match, or `BANM` / `PANM` | `200` | Updated, `active` |
+         *     | `MBAM`, `BAMM` or `PAMM` (may be a match) | `200` | Updated, `pending_acknowledgement` |
+         *     | Any other result | `422` `cop_rejected` | Not changed |
+         *     | The scheme could not be reached | `503` `cop_unavailable` | Not changed |
+         *
+         *     An update that runs a check clears `acknowledged_at`. An `active` payee
+         *     that gets a "may be a match" result cannot be paid until the customer
+         *     acknowledges it again.
+         *
+         *     A request whose values match the payee's current details changes
+         *     nothing, runs no check and returns `200` without `cop`.
+         *
+         *     **Sandbox.** A word in `account_name` picks the check result, as on
+         *     `POST /api/v1/customers/{customer_id}/payees`.
+         */
+        patch: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @example 01a2105d-1d38-7222-8d6a-3c5bf2187310 */
+                    customer_id: string;
+                    /** @example 01a2105d-1d3c-7f61-a6f4-16316663dac0 */
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: {
+                content: {
+                    "application/json": {
+                        account_name?: string;
+                        account_type?: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description The payee was updated, or nothing changed. `cop` is present when a check ran. `status` is `active`, or `pending_acknowledgement` when the check may be a match. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["Payee"];
+                        };
+                    };
+                };
+                /** @description The credential is missing the `payees:write` scope. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        /**
+                         * @example {
+                         *       "error": "Forbidden"
+                         *     }
+                         */
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                /** @description The customer has no payee with this id. A deleted payee, and another customer's payee, return 404. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        /**
+                         * @example {
+                         *       "error": "Not found"
+                         *     }
+                         */
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                /** @description The payee was not changed. `error.code` says why: `validation_failed` (the request is not valid; no check ran) or `cop_rejected` (the check did not pass; show `error.cop.notification` to your user). The payee keeps its details and status, and can still be paid if it was `active`. */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["PayeeError"];
+                    };
+                };
+                /** @description The Confirmation of Payee service could not be reached. The payee was not changed, so it is safe to retry. */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["PayeeError"];
+                    };
+                };
+            };
+        };
+        trace?: never;
+    };
+    "/api/v1/customers/{customer_id}/payees/{id}/acknowledgement": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Acknowledge a payee
+         * @description Records that the customer has seen a "may be a match" Confirmation of
+         *     Payee result and wants to pay the account anyway. The payee moves from
+         *     `pending_acknowledgement` to `active`, and `acknowledged_at` is set.
+         *
+         *     Call this only after you have shown the customer `cop.notification`
+         *     from the create or update response, and they have accepted it. If they
+         *     decline, delete the payee, or update it with other details.
+         *
+         *     Acknowledging an `active` payee changes nothing and returns `200`, so a
+         *     retry is safe. The request has no body.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @example 01a2105d-1b2b-7bc1-83e5-df909f8fe74e */
+                    customer_id: string;
+                    /** @example 01a2105d-1b30-7867-9727-b62a3519430a */
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: {
+                content: {
+                    /** @example {} */
+                    "application/json": Record<string, never>;
+                };
+            };
+            responses: {
+                /** @description The payee is `active`. `acknowledged_at` is when it was acknowledged, or null for a payee that never needed it. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        /**
+                         * @example {
+                         *       "data": {
+                         *         "id": "01a2105d-1ac6-7841-97db-7a0042e87f09",
+                         *         "account_name": "Aroha Samuels",
+                         *         "account_number": "1231920148301037",
+                         *         "account_type": "Personal",
+                         *         "acknowledged_at": "2026-11-25T01:41:06Z",
+                         *         "created_at": "2026-11-25T01:41:06Z",
+                         *         "customer_id": "01a2105d-1ac2-763e-9008-cdfbf0540e73",
+                         *         "status": "active",
+                         *         "updated_at": "2026-11-25T01:41:06Z"
+                         *       }
+                         *     }
+                         */
+                        "application/json": {
+                            data: components["schemas"]["Payee"];
+                        };
+                    };
+                };
+                /** @description The credential is missing the `payees:write` scope. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        /**
+                         * @example {
+                         *       "error": "Forbidden"
+                         *     }
+                         */
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                /** @description The customer has no payee with this id. A deleted payee, and another customer's payee, return 404. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        /**
+                         * @example {
+                         *       "error": "Not found"
+                         *     }
+                         */
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/customers/{id}": {
         parameters: {
             query?: never;
@@ -686,13 +1328,17 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Get a customer */
+        /**
+         * Get a customer
+         * @description Retrieves a single customer by id. Returns 404 if the customer does not
+         *     exist or belongs to a different tenant.
+         */
         get: {
             parameters: {
                 query?: never;
                 header?: never;
                 path: {
-                    /** @example 01a1bcfc-6689-7e93-b489-0706442019aa */
+                    /** @example 01a2105d-1e70-7577-bb15-27cfa8183087 */
                     id: string;
                 };
                 cookie?: never;
@@ -708,10 +1354,10 @@ export interface paths {
                         /**
                          * @example {
                          *       "data": {
-                         *         "id": "01a1bcfc-667c-7fb2-bf15-b1286d0c0694",
-                         *         "created_at": "2026-11-08T21:07:00Z",
+                         *         "id": "01a2105d-1e52-74f0-85f8-f7ce3fa3e1ab",
+                         *         "created_at": "2026-11-25T01:41:07Z",
                          *         "legal_name": null,
-                         *         "updated_at": "2026-11-08T21:07:00Z"
+                         *         "updated_at": "2026-11-25T01:41:07Z"
                          *       }
                          *     }
                          */
@@ -760,13 +1406,17 @@ export interface paths {
         };
         put?: never;
         post?: never;
-        /** Delete a customer */
+        /**
+         * Delete a customer
+         * @description Soft-deletes a customer. Any assigned Pulley Account is unassigned, but
+         *     transaction history is preserved.
+         */
         delete: {
             parameters: {
                 query?: never;
                 header?: never;
                 path: {
-                    /** @example 01a1bcfc-66e9-797e-9ed2-43701b9db6e9 */
+                    /** @example 01a2105d-1f5e-71e6-b80c-cb7e04c4a1b6 */
                     id: string;
                 };
                 cookie?: never;
@@ -812,13 +1462,17 @@ export interface paths {
         };
         options?: never;
         head?: never;
-        /** Update a customer */
+        /**
+         * Update a customer
+         * @description Updates a customer. The `external_id` is immutable; supply only the
+         *     mutable fields you wish to change.
+         */
         patch: {
             parameters: {
                 query?: never;
                 header?: never;
                 path: {
-                    /** @example 01a1bcfc-66d8-7d6a-9476-a30f331aa4c8 */
+                    /** @example 01a2105d-1f1e-76d6-a8a6-a0a2e88b9fc0 */
                     id: string;
                 };
                 cookie?: never;
@@ -849,10 +1503,10 @@ export interface paths {
                         /**
                          * @example {
                          *       "data": {
-                         *         "id": "01a1bcfc-66b6-7015-ada8-0910acc73fea",
-                         *         "created_at": "2026-11-08T21:07:00Z",
+                         *         "id": "01a2105d-1ec5-7498-b4b2-b5dc562602de",
+                         *         "created_at": "2026-11-25T01:41:07Z",
                          *         "legal_name": "Aroha Te Rangi",
-                         *         "updated_at": "2026-11-08T21:07:00Z"
+                         *         "updated_at": "2026-11-25T01:41:07Z"
                          *       }
                          *     }
                          */
@@ -910,7 +1564,23 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Create a payment */
+        /**
+         * Create a payment
+         * @description Pays a payee from one of the tenant's Pulley Accounts.
+         *     `payee_id` names a payee of the customer that holds the Pulley Account,
+         *     created with `POST /api/v1/customers/{customer_id}/payees`. The payee must
+         *     be `active`: a payee pending acknowledgement cannot be paid until it is
+         *     acknowledged. The payment uses the payee's account number and name, so
+         *     `details` must not include `payee_account_number` or `payee_account_name`.
+         *     Payments are asynchronous: this endpoint returns **202 Accepted** with
+         *     `status: accepted`, and the payment is submitted to the bank in the
+         *     background. Track progress via `GET /api/v1/payments/{id}` or by
+         *     listening for `payment.completed`/`payment.rejected`/`payment.cancelled`
+         *     webhooks. `idempotency_key` is required — retries with the same key are
+         *     safe and return the original payment without resubmitting. At least one
+         *     of `details.particulars`, `details.code`, or `details.reference` must be
+         *     present; all three are individually optional.
+         */
         post: {
             parameters: {
                 query?: never;
@@ -922,28 +1592,27 @@ export interface paths {
                 content: {
                     /**
                      * @example {
-                     *       "bank_account_id": "01a1bcfc-685b-72bc-9950-af12c26974c9",
+                     *       "bank_account_id": "01a2105d-23e8-7500-892f-d27f40d14061",
+                     *       "payee_id": "01a2105d-23ed-774f-993e-97040a2dbe9c",
                      *       "amount": "100.00",
-                     *       "idempotency_key": "test-key-1a95174d-7b2d-4e84-8a06-397eabcf1940",
+                     *       "idempotency_key": "test-key-90c3311b-1005-4121-9c69-160fceae0de7",
                      *       "details": {
-                     *         "payee_account_number": "12-3009-1234560-00",
-                     *         "payee_account_name": "John Smith",
                      *         "payor_account_name": "Acme Corp",
                      *         "particulars": "JAN2024",
                      *         "code": "RENT",
                      *         "reference": "INV-001"
                      *       },
-                     *       "submit_at": "2026-11-09T21:07:00Z"
+                     *       "submit_at": "2026-11-26T01:41:08Z"
                      *     }
                      */
                     "application/json": {
                         /** Format: uuid */
                         bank_account_id: string;
+                        /** Format: uuid */
+                        payee_id: string;
                         amount: string;
                         idempotency_key: string;
                         details: {
-                            payee_account_number: string;
-                            payee_account_name: string;
                             payor_account_name: string;
                             particulars?: string;
                             code?: string;
@@ -964,20 +1633,21 @@ export interface paths {
                         /**
                          * @example {
                          *       "data": {
-                         *         "id": "01a1bcfc-685f-73c3-a436-cb0db574db2d",
+                         *         "id": "01a2105d-23f7-781d-93d4-187d3cec7f8a",
                          *         "amount": "100.0",
-                         *         "created_at": "2026-11-08T21:07:00Z",
+                         *         "created_at": "2026-11-25T01:41:09Z",
                          *         "details": {
-                         *           "payee_account_number": "12-3009-1234560-00",
-                         *           "payee_account_name": "John Smith",
                          *           "payor_account_name": "Acme Corp",
                          *           "reference": "INV-001",
                          *           "code": "RENT",
-                         *           "particulars": "JAN2024"
+                         *           "particulars": "JAN2024",
+                         *           "payee_account_number": "1231920148301037",
+                         *           "payee_account_name": "John Smith"
                          *         },
+                         *         "payee_id": "01a2105d-23ed-774f-993e-97040a2dbe9c",
                          *         "status": "accepted",
-                         *         "submit_at": "2026-11-08T21:07:00Z",
-                         *         "updated_at": "2026-11-08T21:07:00Z"
+                         *         "submit_at": "2026-11-25T01:41:09Z",
+                         *         "updated_at": "2026-11-25T01:41:09Z"
                          *       }
                          *     }
                          */
@@ -1000,7 +1670,7 @@ export interface paths {
                         "application/json": components["schemas"]["Error"];
                     };
                 };
-                /** @description The request body failed validation. The `error` field contains a human-readable description of the first failure (e.g. missing or invalid `amount`, `bank_account_id`, `details.payee_account_number`, etc.). */
+                /** @description The request body failed validation. The `error` field contains a human-readable description of the first failure (e.g. missing or invalid `amount` or `bank_account_id`, or a `payee_id` that is not an active payee of the customer that holds the Pulley Account). */
                 422: {
                     headers: {
                         [name: string]: unknown;
@@ -1029,13 +1699,19 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Get a payment */
+        /**
+         * Get a payment
+         * @description Retrieves a payment by id. The `status` field reflects the latest known
+         *     state — `accepted` (queued), `pending` (in flight with the bank), or one
+         *     of the terminal states `completed`/`rejected`/`cancelled`. Terminal
+         *     transitions also produce webhooks (see the Webhooks section).
+         */
         get: {
             parameters: {
                 query?: never;
                 header?: never;
                 path: {
-                    /** @example df7f89b0-4e73-40f1-8dc2-9ffdbf6a924a */
+                    /** @example 5a088149-4202-415c-b528-7be7a7f9db1e */
                     id: string;
                 };
                 cookie?: never;
@@ -1051,9 +1727,9 @@ export interface paths {
                         /**
                          * @example {
                          *       "data": {
-                         *         "id": "bfa939a5-60d2-492f-bbae-65ad1a1efabe",
+                         *         "id": "27280e3e-5b87-45f7-8a5f-02a809735277",
                          *         "amount": "100.0",
-                         *         "created_at": "2026-11-08T21:07:00Z",
+                         *         "created_at": "2026-11-25T01:41:09Z",
                          *         "details": {
                          *           "code": "RENT",
                          *           "reference": "INV-001",
@@ -1062,9 +1738,10 @@ export interface paths {
                          *           "payor_account_name": "Acme Corp",
                          *           "payee_account_number": "12-3009-1234560-00"
                          *         },
+                         *         "payee_id": null,
                          *         "status": "accepted",
-                         *         "submit_at": "2026-11-08T21:07:00Z",
-                         *         "updated_at": "2026-11-08T21:07:00Z"
+                         *         "submit_at": "2026-11-25T01:41:09Z",
+                         *         "updated_at": "2026-11-25T01:41:09Z"
                          *       }
                          *     }
                          */
@@ -1118,7 +1795,13 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Identify the calling credential */
+        /**
+         * Identify the calling credential
+         * @description Identifies the calling credential. Returns the tenant, scopes, and key id
+         *     associated with the API key in the `x-api-key` header. Use this as a
+         *     connectivity check before issuing other requests, or to discover which
+         *     scopes have been granted to your credential.
+         */
         get: {
             parameters: {
                 query?: never;
@@ -1137,15 +1820,15 @@ export interface paths {
                         /**
                          * @example {
                          *       "data": {
-                         *         "created_at": "2026-11-08T21:07:00Z",
-                         *         "key_id": "e08abe51b798",
+                         *         "created_at": "2026-11-25T01:41:09Z",
+                         *         "key_id": "dd188bdc6847",
                          *         "scopes": [
                          *           "customers:read",
                          *           "customers:write"
                          *         ],
-                         *         "tenant_id": "01a1bcfc-68c3-73fe-b419-c347b41002fb",
-                         *         "tenant_name": "Tenant 1962",
-                         *         "updated_at": "2026-11-08T21:07:00Z"
+                         *         "tenant_id": "01a2105d-24df-7e6e-bc9a-1e6a144d8f9a",
+                         *         "tenant_name": "Tenant 327",
+                         *         "updated_at": "2026-11-25T01:41:09Z"
                          *       }
                          *     }
                          */
@@ -1187,7 +1870,17 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Simulate an inbound transaction */
+        /**
+         * Simulate an inbound transaction
+         * @description Simulates an inbound transaction crediting one of your Pulley Accounts.
+         *     Available only in UAT/sandbox environments — useful for giving a freshly
+         *     assigned account a balance to spend so outbound payments can be tested.
+         *     Pass `unique_identifier` to set the idempotency key explicitly; omit it
+         *     to have one generated. Pass `particulars`, `code` and `from_reference` to
+         *     simulate the references a payor types on a real credit. They appear in
+         *     `details`, as they do for a real credit. The transaction settles
+         *     immediately on creation.
+         */
         post: {
             parameters: {
                 query?: never;
@@ -1199,10 +1892,13 @@ export interface paths {
                 content: {
                     /**
                      * @example {
-                     *       "bank_account_id": "01a1bcfc-6982-70e3-b610-c7e871df2a08",
+                     *       "bank_account_id": "01a2105d-264f-7fc6-b257-8835fd1f40a1",
                      *       "amount": "100.00",
                      *       "payor_account_number": "12-3009-9999999-00",
                      *       "payor_name": "Sandbox Payor",
+                     *       "particulars": "LEVY",
+                     *       "code": "Q1-2027",
+                     *       "from_reference": "UNIT4-Q1",
                      *       "unique_identifier": "caller-key-123"
                      *     }
                      */
@@ -1212,12 +1908,15 @@ export interface paths {
                         amount: string;
                         payor_account_number: string;
                         payor_name: string;
+                        particulars?: string;
+                        code?: string;
+                        from_reference?: string;
                         unique_identifier?: string;
                     };
                 };
             };
             responses: {
-                /** @description Pass `unique_identifier` to set the idempotency key explicitly; omit it to have one generated. */
+                /** @description Sandbox-only. Creates and immediately completes an inbound transaction against the given Pulley Account, crediting its balance and dispatching a `payment.received` webhook. Pass `unique_identifier` for idempotency; omit it to have one generated. Pass `particulars`, `code` and `from_reference` to set the payor references in `details`. Not available in production. */
                 201: {
                     headers: {
                         [name: string]: unknown;
@@ -1226,16 +1925,20 @@ export interface paths {
                         /**
                          * @example {
                          *       "data": {
-                         *         "id": "01a1bcfc-6989-7319-9a02-cb1fd5c91617",
+                         *         "id": "01a2105d-2657-7346-9ae0-b4d07a946d55",
                          *         "amount": "100.0",
-                         *         "completed_at": "2026-11-08T21:07:01Z",
-                         *         "created_at": "2026-11-08T21:07:01Z",
-                         *         "details": {},
+                         *         "completed_at": "2026-11-25T01:41:09Z",
+                         *         "created_at": "2026-11-25T01:41:09Z",
+                         *         "details": {
+                         *           "code": "Q1-2027",
+                         *           "particulars": "LEVY",
+                         *           "from_reference": "UNIT4-Q1"
+                         *         },
                          *         "payor_account_number": "12-3009-9999999-00",
                          *         "payor_name": "Sandbox Payor",
                          *         "status": "completed",
                          *         "unique_identifier": "caller-key-123",
-                         *         "updated_at": "2026-11-08T21:07:01Z"
+                         *         "updated_at": "2026-11-25T01:41:09Z"
                          *       }
                          *     }
                          */
@@ -1295,7 +1998,7 @@ export interface components {
             /** @description URL of the next page, or absent if no more records exist. */
             next?: string;
         };
-        /** @description A customer of the tenant. Each customer can have one bank account assigned. */
+        /** @description A customer of the tenant. Each customer can have one Pulley Account assigned. */
         Customer: {
             /**
              * Format: uuid
@@ -1309,11 +2012,11 @@ export interface components {
             /** Format: date-time */
             updated_at: string;
         };
-        /** @description A bank account, optionally assigned to a customer. */
+        /** @description A Pulley Account, optionally assigned to a customer. */
         BankAccount: {
             /** Format: uuid */
             id: string;
-            /** @description NZ bank account number in the format `BB-bbbb-AAAAAAA-SSS`. */
+            /** @description NZ account number in the format `BB-bbbb-AAAAAAA-SSS`. */
             account_number: string;
             /**
              * @description Lifecycle of the account. `available` accounts can be assigned to a customer; `assigned` accounts are in active use.
@@ -1346,10 +2049,42 @@ export interface components {
             /** Format: date-time */
             updated_at: string;
         };
+        /** @description An account that a customer can pay. A payee is created only after a Confirmation of Payee check passes. `cop` is present only in the response to the request that ran the check. */
+        Payee: {
+            /** Format: uuid */
+            id: string;
+            /**
+             * Format: uuid
+             * @description The customer this payee belongs to.
+             */
+            customer_id: string;
+            /** @description The NZ account number as 16 digits with a 3-digit suffix and no dashes, for example `1231920148301037`. A 15-digit number sent on create is padded to this form. */
+            account_number: string;
+            /** @description The account name the customer entered, as sent to Confirmation of Payee, with leading and trailing spaces removed. */
+            account_name: string;
+            /** @enum {string} */
+            account_type: "Personal" | "Business";
+            /**
+             * @description `active` payees can be paid. A `pending_acknowledgement` payee had a check that may be a match (`MBAM`, `BAMM` or `PAMM`), and cannot be paid until the customer acknowledges it.
+             * @enum {string}
+             */
+            status: "active" | "pending_acknowledgement";
+            /**
+             * Format: date-time
+             * @description When the customer acknowledged the check result. Null until then. An update that runs a new check clears it.
+             */
+            acknowledged_at: string | null;
+            cop?: components["schemas"]["CopNameVerification"];
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            updated_at: string;
+        };
         /** @description Payee, payor, and reference information for a payment instruction. At least one of `particulars`, `code`, or `reference` must be present. */
         PaymentDetails: {
-            /** @description NZ bank account number to credit, in the format `BB-bbbb-AAAAAAA-SSS`. Validated against the NZ checksum. */
+            /** @description The bank account number credited, copied from the payee when the payment was created. 16 digits, with no dashes or spaces. */
             payee_account_number: string;
+            /** @description The payee's account name, copied from the payee when the payment was created. */
             payee_account_name: string;
             payor_account_name: string;
             particulars?: string;
@@ -1357,7 +2092,7 @@ export interface components {
             reference?: string;
         };
         /**
-         * @description Payor-supplied references carried on an inbound credit, as reported on the bank statement. Keys the bank left blank are omitted, so this can be an empty object. Sandbox inbound transactions always have empty details.
+         * @description Payor-supplied references carried on an inbound credit, as reported on the bank statement. Keys the bank left blank are omitted, so this can be an empty object. Sandbox inbound transactions carry the references passed to `POST /api/v1/sandbox/inbound_transactions`.
          * @example {
          *       "particulars": "ACME PAYROLL",
          *       "code": "INV-A001",
@@ -1376,6 +2111,11 @@ export interface components {
         PaymentInstruction: {
             /** Format: uuid */
             id: string;
+            /**
+             * Format: uuid
+             * @description The payee paid, from `POST /api/v1/customers/{customer_id}/payees`. The payment keeps the payee's details as they were when it was created, so a later update or delete of the payee does not change it.
+             */
+            payee_id: string;
             /** @description Amount to pay, as a decimal string with up to 2 fractional digits. Must be greater than zero. */
             amount: string;
             /**
@@ -1394,7 +2134,7 @@ export interface components {
             /** Format: date-time */
             updated_at: string;
         };
-        /** @description A historical entry on a bank account. Inbound transactions are credits; outbound transactions originate from payment instructions. */
+        /** @description A historical entry on a Pulley Account. Inbound transactions are credits; outbound transactions originate from payment instructions. */
         AccountTransaction: {
             /** Format: uuid */
             id: string;
@@ -1463,6 +2203,98 @@ export interface components {
             created_at?: string;
             /** Format: date-time */
             updated_at?: string;
+        };
+        /** @description The result of a Confirmation of Payee check. */
+        CopNameVerification: {
+            /**
+             * @description The scheme's answer, in a vocabulary that is the same in every jurisdiction. Use `notification` to decide what to show your user.
+             * @enum {string}
+             */
+            match_result: "full_match" | "partial_match" | "no_match" | "invalid_account_number" | "account_type_not_supported" | "branch_state_branch_fault" | "service_unavailable";
+            /** @description The scheme's description of its answer. For your logs and your support team. Do not show it to your user. */
+            reason: string | null;
+            /** @description The original scheme codes, for reconciliation. Do not show them to your user. */
+            scheme: {
+                /** @description The scheme's reason code, for example `MBAM`. Null for a full match and when the scheme could not be reached. */
+                code: string | null;
+                matched: boolean | null;
+                provider: string;
+            };
+            notification: components["schemas"]["CopNotification"];
+        };
+        /**
+         * @description The notification you must show your user after a Confirmation of Payee check, as the GetVerified NZ Confirmation of Payee UX/UI Guide (September 2025) requires.
+         *
+         *     Show `heading`, `icon` and `colour` exactly as returned. The body text is yours: write it in your own brand voice, with the same meaning as the suggested wording below. We check your notifications against the guide before you go live.
+         *
+         *     | `key` | Suggested wording |
+         *     |---|---|
+         *     | `match` | The name and account number match. Continue with the payment if you know and trust this account holder. |
+         *     | `partial_match` | The name you've entered is not an exact match with this account number. You may have used a shortened name or made a small typo. Update the account name to get an exact match or continue with the payment if you know and trust this account holder. |
+         *     | `no_match` | The account name and account number don't match. You could send money to the wrong account owner and this payment may not be recoverable. Before continuing: check you have used the correct account owner name, double-check the account number you've entered, and pause and consider whether you trust this account holder. |
+         *     | `account_type_cant_be_checked` | We're unable to check account details. Continue if you know the account details are correct and you trust this account holder. |
+         *     | `cant_check_payee_details` | We can't check this name and account number because this payee's account provider doesn't provide a matching service. Continue only if you know and trust this account holder. |
+         *     | `cant_check_payee_details_right_now` | A temporary technical issue means we can't match this name and account number right now. Continue only if you know and trust this account holder or try again later. |
+         */
+        CopNotification: {
+            /**
+             * @description A stable name for the notification. Branch on this field.
+             * @enum {string}
+             */
+            key: "match" | "partial_match" | "no_match" | "account_type_cant_be_checked" | "cant_check_payee_details" | "cant_check_payee_details_right_now";
+            /** @description The bold heading. Show it exactly as returned. */
+            heading: string;
+            /**
+             * @description The icon. `tick_circle` is a tick in a circle, `info_circle` an "i" in a circle, `exclamation_circle` an "!" in a circle, and `info_triangle` an "i" in a triangle.
+             * @enum {string}
+             */
+            icon: "tick_circle" | "info_circle" | "exclamation_circle" | "info_triangle";
+            /**
+             * @description The icon colour. `success` is green, `warning` is yellow or amber, `danger` is red, and `info` is blue.
+             * @enum {string}
+             */
+            colour: "success" | "warning" | "danger" | "info";
+        };
+        /** @description An error from a Confirmation of Payee check. The check did not run, so there is no notification to show. When the scheme cannot be reached, the check returns `200` with `match_result` `service_unavailable` instead. */
+        CopError: {
+            error: {
+                /**
+                 * @description `validation_failed`: the request is not valid. `fields` names the field when the error belongs to one.
+                 * @enum {string}
+                 */
+                code: "validation_failed";
+                /** @description A description of the error, for your logs and your support team. */
+                message: string;
+                /** @description The errors for each request field. Present only when an error belongs to a field. */
+                fields?: {
+                    [key: string]: string[];
+                };
+            };
+        };
+        /** @description An error from a payee request. When a Confirmation of Payee check ran, `cop` carries its result and the notification to show your user. */
+        PayeeError: {
+            error: {
+                /**
+                 * @description - `validation_failed`: the request is not valid, and no check ran. `fields` names the field when the error belongs to one.
+                 *     - `payee_exists`: the customer already has a payee for this account number. `payee_id` is that payee. No check ran.
+                 *     - `cop_rejected`: the check did not pass. A create makes no payee, and an update leaves the payee as it was. Show `cop.notification` to your user.
+                 *     - `cop_unavailable`: the Confirmation of Payee service could not be reached. Returned with `503`. A create makes no payee, and an update leaves the payee as it was, so it is safe to retry.
+                 * @enum {string}
+                 */
+                code: "validation_failed" | "payee_exists" | "cop_rejected" | "cop_unavailable";
+                /** @description A description of the error, for your logs and your support team. */
+                message: string;
+                /** @description The errors for each request field. Present only when an error belongs to a field. */
+                fields?: {
+                    [key: string]: string[];
+                };
+                /**
+                 * Format: uuid
+                 * @description The existing payee. Present only with `payee_exists`.
+                 */
+                payee_id?: string;
+                cop?: components["schemas"]["CopNameVerification"];
+            };
         };
         /** @description Body of a `payment.completed` webhook. The bank has confirmed settlement of an outbound payment. */
         PaymentCompletedEvent: {
@@ -1540,7 +2372,7 @@ export interface components {
                 reason?: string | null;
             };
         };
-        /** @description Body of a `payment.received` webhook. Money has arrived at one of your customers' bank accounts. */
+        /** @description Body of a `payment.received` webhook. Money has arrived at one of your customers' Pulley Accounts. */
         PaymentReceivedEvent: {
             /**
              * @description Version of the webhook payload format.
@@ -1564,6 +2396,31 @@ export interface components {
                  */
                 amount: string;
                 details: components["schemas"]["InboundTransactionDetails"];
+            };
+        };
+        /** @description Body of a `card_account.opened` webhook. A card account has been opened for a customer. */
+        CardAccountOpenedEvent: {
+            /**
+             * @description Version of the webhook payload format.
+             * @enum {string}
+             */
+            api_version: "2026-09-10";
+            /**
+             * @description Which event this delivery carries.
+             * @enum {string}
+             */
+            event_type: "card_account.opened";
+            data: {
+                /**
+                 * Format: uuid
+                 * @description The card account `id` returned by `POST /api/v1/customers/{customer_id}/card_account`.
+                 */
+                id: string;
+                /**
+                 * Format: date-time
+                 * @description When the customer accepted the terms of service.
+                 */
+                tos_accepted_at: string;
             };
         };
     };

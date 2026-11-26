@@ -7,9 +7,10 @@ It covers the full tenant flow:
 1. `GET /api/v1/ping` shows the tenant and the scopes of the key.
 2. Create a body corporate: `POST /api/v1/customers`, then `PATCH /api/v1/customers/{id}` for the legal name.
 3. Open a trust account: `POST /api/v1/customers/{customer_id}/accounts`.
-4. Simulate an owner levy payment: `POST /api/v1/sandbox/inbound_transactions`.
-5. Pay a contractor: `POST /api/v1/payments`.
-6. Show balances and transactions: `GET /api/v1/customers/{customer_id}/accounts/{id}` and `GET /api/v1/accounts/{account_id}/transactions`.
+4. Simulate an owner levy payment with a reference such as `UNIT4-Q1`: `POST /api/v1/sandbox/inbound_transactions`.
+5. Add a contractor as a payee, with a Confirmation of Payee check: `POST /api/v1/customers/{customer_id}/payees`. A close match needs `POST /api/v1/customers/{customer_id}/payees/{id}/acknowledgement` before you can pay it. In the sandbox, put a word such as `mbam` or `no_match` in the payee name to get that result.
+6. Pay the contractor: `POST /api/v1/payments` with the `payee_id`.
+7. Show balances and transactions: `GET /api/v1/customers/{customer_id}/accounts/{id}` and `GET /api/v1/accounts/{account_id}/transactions`.
 
 The right-hand panel logs every API call with its status, time and response body.
 
@@ -17,14 +18,14 @@ The right-hand panel logs every API call with its status, time and response body
 
 1. Install the tools: `mise install`.
 2. Install the packages: `pnpm install`.
-3. Copy `.env.example` to `.env`. Set `PULLEY_API_BASE_URL` to the sandbox base URL and `PULLEY_API_KEY` to a sandbox key.
+3. Copy `.env.example` to `.env`. Set `PULLEY_API_BASE_URL` to `https://sandbox.api.pulleypayments.com` and `PULLEY_API_KEY` to a sandbox key.
 4. Start the app: `pnpm dev`. Open `http://localhost:5317`.
 
 The browser never sees the key. The Vite dev server proxies `/pulley/*` to the sandbox and adds the `x-api-key` header, the same way a tenant backend holds its key.
 
 ## Update the API types
 
-The client is typed from the public OpenAPI spec, which `openapi/spec.yml` copies from `pulley-docs`.
+The client is typed from the public OpenAPI spec. `pnpm spec:sync` downloads it from `https://docs.pulleypayments.com/openapi.yml` to `openapi/spec.yml`.
 
 ```sh
 pnpm spec:sync
@@ -37,4 +38,5 @@ pnpm types
 | :--------------- | :--------------------------------------------- |
 | `pnpm dev`       | Start the app at `localhost:5317`              |
 | `pnpm typecheck` | Typecheck the app against the generated types  |
+| `pnpm spec:sync` | Download the public OpenAPI spec               |
 | `pnpm types`     | Generate `src/pulley.d.ts` from the spec        |
