@@ -23,6 +23,18 @@ The right-hand panel logs every API call with its status, time and response body
 
 The browser never sees the key. The Vite dev server proxies `/pulley/*` to the sandbox and adds the `x-api-key` header, the same way a tenant backend holds its key.
 
+## Fill the sandbox with sample data
+
+A new sandbox tenant starts empty. `pnpm seed` creates body corporates, bank accounts, levy payments, contractors and contractor payments from a scenario file.
+
+1. Check the key: `pnpm seed --check`. It shows the tenant and the key scopes.
+2. See the plan: `pnpm seed --dry-run`. It makes no changes.
+3. Run it: `pnpm seed`. The default scenario is `scenarios/body-corporate.json`. Pass `--file <path>` to use another one.
+
+The script runs only against a sandbox host. A second run with the same file adds no duplicates.
+
+With Claude Code, run `claude` in this folder and describe the data you want, for example "add 3 buildings with 10 units each and two owners in arrears". The `populate-sandbox` skill writes the scenario, shows you the dry run, and runs the script. Claude never reads `.env`.
+
 ## Update the API types
 
 The client is typed from the public OpenAPI spec. `pnpm spec:sync` downloads it from `https://docs.pulleypayments.com/openapi.yml` to `openapi/spec.yml`.
@@ -40,3 +52,4 @@ pnpm types
 | `pnpm typecheck` | Typecheck the app against the generated types  |
 | `pnpm spec:sync` | Download the public OpenAPI spec               |
 | `pnpm types`     | Generate `src/pulley.d.ts` from the spec        |
+| `pnpm seed`      | Fill the sandbox from a scenario file          |
