@@ -13,7 +13,9 @@ export type RequestLogEntry = {
   path: string;
   status: number;
   durationMs: number;
+  requestBody: string;
   body: string;
+  requestId: string | null;
 };
 
 export class PulleyApiError extends Error {
@@ -32,6 +34,7 @@ export class PulleyApiError extends Error {
 }
 
 const requestStartTimes = new WeakMap<Request, number>();
+const requestBodies = new WeakMap<Request, string>();
 const logListeners: Array<(entry: RequestLogEntry) => void> = [];
 
 export function onRequestLogged(listener: (entry: RequestLogEntry) => void) {
@@ -39,7 +42,8 @@ export function onRequestLogged(listener: (entry: RequestLogEntry) => void) {
 }
 
 const requestLogger: Middleware = {
-  onRequest({ request }) {
+  async onRequest({ request }) {
+    requestBodies.set(request, await request.clone().text());
     requestStartTimes.set(request, performance.now());
   },
   async onResponse({ request, response }) {
@@ -49,7 +53,9 @@ const requestLogger: Middleware = {
       path: new URL(request.url).pathname.replace(/^\/pulley/, "") + new URL(request.url).search,
       status: response.status,
       durationMs: Math.round(performance.now() - startedAt),
+      requestBody: requestBodies.get(request) ?? "",
       body: await response.clone().text(),
+      requestId: response.headers.get("x-request-id"),
     };
     logListeners.forEach((listener) => listener(entry));
   },

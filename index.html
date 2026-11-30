@@ -12,16 +12,116 @@
         <h1>Levy Ledger</h1>
         <p class="subtitle">A sample body corporate app on the Pulley sandbox API</p>
       </div>
-      <div id="tenant" class="tenant">Connecting…</div>
+      <div class="topbar-right">
+        <a class="docs-link" href="https://docs.pulleypayments.com" target="_blank" rel="noopener">API docs ↗</a>
+        <div id="tenant" class="tenant">Connecting…</div>
+      </div>
     </header>
     <main class="layout">
-      <section class="panel" id="bodies-panel"></section>
-      <section class="panel" id="account-panel"></section>
-      <section class="panel log" id="log-panel">
-        <h2>API calls</h2>
-        <ol id="log"></ol>
-      </section>
+      <aside class="panel" id="buildings-panel"></aside>
+      <div class="main-column">
+        <section class="panel" id="building-panel"></section>
+        <details class="panel log" id="log-panel" open>
+          <summary>
+            <span>API calls <span id="log-count" class="muted">(0)</span></span>
+            <a class="docs-link" href="https://docs.pulleypayments.com" target="_blank" rel="noopener">API reference ↗</a>
+          </summary>
+          <ol id="log"></ol>
+        </details>
+      </div>
     </main>
+
+    <dialog id="modal-building">
+      <form id="form-building">
+        <div class="modal-head">
+          <h2>Add a building</h2>
+          <p class="muted">Add a body corporate and give it a bank account for levies and payments.</p>
+        </div>
+        <div class="modal-body">
+          <label>Body corporate name
+            <input name="legal_name" required maxlength="140" placeholder="Body Corporate 512345" />
+            <span class="hint">Use the registered name. When owners pay levies, their bank checks this name.</span>
+          </label>
+          <label class="check-group">
+            <span class="check"><input type="checkbox" name="open_account" checked /> Open a bank account now</span>
+            <span class="hint">You can also open it later from the building page.</span>
+          </label>
+          <p class="modal-error" hidden></p>
+        </div>
+        <div class="modal-foot">
+          <button type="button" class="btn ghost" data-close>Cancel</button>
+          <button class="btn primary">Add building</button>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog id="modal-levy">
+      <form id="form-levy">
+        <div class="modal-head">
+          <h2>Record a levy payment</h2>
+          <p class="muted">Sandbox only: this pretends an owner paid into the bank account.</p>
+        </div>
+        <div class="modal-body">
+          <label>Owner name<input name="payor_name" required value="Unit 4 Owner" /></label>
+          <div class="two">
+            <label>Amount<input name="amount" required inputmode="decimal" value="850.00" /></label>
+            <label>Reference<input name="from_reference" required maxlength="12" value="UNIT4-Q1" /><span class="hint">Max 12 characters</span></label>
+          </div>
+          <label>Owner bank account<input name="payor_account_number" required value="12-3009-9999999-00" /></label>
+          <p class="modal-error" hidden></p>
+        </div>
+        <div class="modal-foot">
+          <button type="button" class="btn ghost" data-close>Cancel</button>
+          <button class="btn primary">Record levy</button>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog id="modal-payee">
+      <form id="form-payee">
+        <div class="modal-head">
+          <h2>Add a contractor</h2>
+          <p class="muted">The bank checks the name (Confirmation of Payee) before you can pay them.</p>
+        </div>
+        <div class="modal-body">
+          <label>Name on the bank account<input name="account_name" required value="Kiwi Lifts Ltd" /><span class="hint">In the sandbox, put "mbam" or "no_match" in the name to see other results.</span></label>
+          <div class="two">
+            <label>Account number<input name="account_number" required value="12-3009-1234560-00" /></label>
+            <label>Account type<select name="account_type"><option>Business</option><option>Personal</option></select></label>
+          </div>
+          <div id="payee-cop"></div>
+          <p class="modal-error" hidden></p>
+        </div>
+        <div class="modal-foot" id="payee-foot">
+          <button type="button" class="btn ghost" data-close>Cancel</button>
+          <button class="btn primary">Check and save</button>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog id="modal-pay">
+      <form id="form-pay">
+        <div class="modal-head">
+          <h2>Pay a contractor</h2>
+          <p class="muted" id="pay-subtitle"></p>
+        </div>
+        <div class="modal-body">
+          <label>Contractor<select name="payee_id" required id="pay-payee"></select></label>
+          <div class="two">
+            <label>Amount<input name="amount" required inputmode="decimal" value="320.00" id="pay-amount" /></label>
+            <label>Reference<input name="reference" required maxlength="12" value="LIFTSVC" /><span class="hint">Shows on their statement</span></label>
+          </div>
+          <div class="summary" id="pay-summary"></div>
+          <p class="callout">Payments stay accepted for up to 10 minutes, until the next schedule tick. They then show as pending.</p>
+          <p class="modal-error" hidden></p>
+        </div>
+        <div class="modal-foot">
+          <button type="button" class="btn ghost" data-close>Cancel</button>
+          <button class="btn primary" id="pay-submit">Send payment</button>
+        </div>
+      </form>
+    </dialog>
+
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>
