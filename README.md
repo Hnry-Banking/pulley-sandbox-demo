@@ -6,10 +6,11 @@ Levy Ledger is a small body corporate app built on the Pulley sandbox API. It sh
 
 ## Get started
 
-1. Install the tools: `mise install`.
-2. Install the packages: `pnpm install`.
-3. Copy `.env.example` to `.env`. Set `PULLEY_API_BASE_URL` to `https://sandbox.api.pulleypayments.com` and `PULLEY_API_KEY` to your sandbox key.
-4. Start the app: `pnpm dev`. Open `http://localhost:5317`.
+1. Get a sandbox API key from the [Pulley portal](https://portal.pulleypayments.com).
+2. Install the tools: `mise install`.
+3. Install the packages: `pnpm install`.
+4. Copy `.env.example` to `.env`. Set `PULLEY_API_BASE_URL` to `https://sandbox.api.pulleypayments.com` and `PULLEY_API_KEY` to your sandbox key.
+5. Start the app: `pnpm dev`. Open `http://localhost:5317`.
 
 The browser never sees the key. The Vite dev server proxies `/pulley/*` to the sandbox and adds the `x-api-key` header, the same way your backend would hold it.
 
