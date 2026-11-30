@@ -2,6 +2,8 @@
 
 Levy Ledger is a small body corporate app that runs on the Pulley sandbox API. We use it to dogfood the production sandbox the way a tenant such as a body corporate software vendor would.
 
+![Levy Ledger showing 12 Tory Street Body Corporate: balances, levy payments, contractor payments and the API call log](docs/12-tory-street.jpg)
+
 It covers the full tenant flow:
 
 1. `GET /api/v1/ping` shows the tenant and the scopes of the key.
