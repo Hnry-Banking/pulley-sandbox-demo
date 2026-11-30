@@ -1,0 +1,47 @@
+{
+  "buildings": [
+    {
+      "name": "12 Tory Street Body Corporate",
+      "period": "Q1-2027",
+      "units": [
+        { "unit": "1", "owner": "Aroha Te Rangi", "levy": "850.00" },
+        { "unit": "2", "owner": "Liam Chen", "levy": "850.00" },
+        { "unit": "3", "owner": "Priya Nair", "levy": "920.00" },
+        { "unit": "4", "owner": "Sam Walker", "levy": "920.00", "paid": false },
+        { "unit": "5", "owner": "Mere Tipene", "levy": "1050.00" },
+        { "unit": "6", "owner": "Hannah O'Connor", "levy": "1050.00", "paid": false }
+      ],
+      "contractors": [
+        {
+          "name": "Kiwi Lifts Ltd",
+          "account_number": "12-3009-1234560-00",
+          "account_type": "Business",
+          "payments": [{ "amount": "320.00", "reference": "LIFTSVC" }]
+        },
+        {
+          "name": "Harbour Cleaning Services",
+          "account_number": "12-3009-7654321-00",
+          "account_type": "Business",
+          "payments": [{ "amount": "480.00", "reference": "CLEAN-NOV" }]
+        }
+      ]
+    },
+    {
+      "name": "Oriental Bay Apartments Body Corporate",
+      "period": "Q1-2027",
+      "units": [
+        { "unit": "101", "owner": "Grace Liu", "levy": "1400.00" },
+        { "unit": "102", "owner": "Tom Harris", "levy": "1400.00" },
+        { "unit": "201", "owner": "Ana Fonoti", "levy": "1650.00", "paid": false }
+      ],
+      "contractors": [
+        {
+          "name": "Wellington Garden Care",
+          "account_number": "12-3009-5550001-00",
+          "account_type": "Business",
+          "payments": [{ "amount": "275.00", "reference": "GARDENS" }]
+        }
+      ]
+    }
+  ]
+}
